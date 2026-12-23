@@ -1,112 +1,100 @@
 import { setValue } from '../core/keyframes';
 import {
   addAsset, clipEnd, clipsAt, compatibleTracks, findAsset, findClip, findTrack, insertClip, removeAsset,
-  removeClips, sourceTime, splitAt, updateClip,
+  removeClips, sourceTime, splitAt, updateAsset, updateClip,
 } from '../core/project';
 import type { Store } from '../core/store';
 import type { Asset, Clip, PropName } from '../core/types';
-import { MEDIA_EXTENSIONS, MediaError, type MediaLibrary } from '../media/library';
-import { loadHandle, saveHandle } from '../media/persistence';
+import { AUDIO_EXTENSIONS, MediaError, VIDEO_EXTENSIONS, type MediaLibrary } from '../media/library';
+import { baseName, native, sibling, type FileFilter } from '../platform/native';
 import type { Engine } from '../playback/engine';
 import { clamp, toast } from './dom';
 
-export interface ImportItem {
-  readonly file: File;
-  readonly handle?: FileSystemFileHandle;
-}
-
-export const SAMPLES_PATH = '/samples/';
+const MEDIA_FILTERS: FileFilter[] = [
+  { name: 'Vídeo y audio', extensions: [...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS] },
+];
 
 export type Actions = ReturnType<typeof createActions>;
 
-/** Commands shared by panels and keyboard shortcuts. */
+/** Commands shared by panels, the app menu and keyboard shortcuts. */
 export function createActions(store: Store, media: MediaLibrary, engine: Engine) {
   const errorText = (error: unknown) => (error instanceof MediaError ? error.message : `No se pudo abrir el archivo: ${String(error)}`);
 
-  async function importItems(items: readonly ImportItem[]): Promise<void> {
-    for (const { file, handle } of items) {
+  /** Adds the files at `paths` to the project. A file that is already in it is left alone. */
+  async function importPaths(paths: readonly string[]): Promise<void> {
+    const generation = media.generation;
+    for (const path of paths) {
+      // Another project was opened meanwhile: the rest of the batch is not for it.
+      if (media.generation !== generation) return;
+      if (store.project.assets.some((a) => a.path === path)) continue;
       try {
-        const asset = await media.open(file);
+        const asset = await media.open(path);
         store.commit((p) => addAsset(p, asset));
-        if (handle) await saveHandle(asset.id, handle);
       } catch (error) {
-        console.error(error);
+        if (!(error instanceof MediaError)) console.error(error);
         toast(errorText(error), 'error');
       }
     }
   }
 
   async function pickFiles(): Promise<void> {
-    if (window.showOpenFilePicker) {
-      try {
-        const handles = await window.showOpenFilePicker({
-          multiple: true,
-          types: [{ description: 'Vídeo y audio', accept: { 'video/*': MEDIA_EXTENSIONS.slice(0, 6), 'audio/*': MEDIA_EXTENSIONS.slice(6) } }],
-        });
-        await importItems(await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle }))));
-      } catch (error) {
-        if ((error as DOMException).name !== 'AbortError') toast(errorText(error), 'error');
-      }
-      return;
-    }
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.multiple = true;
-    input.accept = MEDIA_EXTENSIONS.join(',');
-    input.onchange = () => void importItems([...(input.files ?? [])].map((file) => ({ file })));
-    input.click();
+    await importPaths(await native.openDialog({ title: 'Importar medios', filters: MEDIA_FILTERS, multiple: true }));
   }
 
   async function importDrop(data: DataTransfer): Promise<void> {
-    const entries = [...data.items].filter((i) => i.kind === 'file');
-    const items = await Promise.all(entries.map(async (entry): Promise<ImportItem | null> => {
-      const file = entry.getAsFile();
-      const handle = await entry.getAsFileSystemHandle?.().catch(() => null);
-      return file ? { file, handle: handle?.kind === 'file' ? (handle as FileSystemFileHandle) : undefined } : null;
-    }));
-    await importItems(items.filter((i): i is ImportItem => i !== null));
+    await importPaths([...data.files].map((file) => native.pathForFile(file)).filter(Boolean));
   }
 
-  async function fetchSample(name: string): Promise<File> {
-    const response = await fetch(SAMPLES_PATH + encodeURIComponent(name));
-    if (!response.ok) throw new MediaError(`No encuentro el clip de ejemplo «${name}».`);
-    return new File([await response.blob()], name);
+  /** Paths of the example clips, or [] when they were never generated (or in the installed app). */
+  const listSamples = (): Promise<string[]> => native.listSamples();
+
+  async function importSamples(): Promise<void> {
+    await importPaths(await listSamples());
   }
 
-  /** Lists the example clips, or [] when they were never generated. */
-  async function listSamples(): Promise<string[]> {
+  const offlineAssets = () => store.project.assets.filter((a) => !media.isOnline(a.id));
+
+  /** Connects an asset to the file at `path`. Returns false when the file is not there or cannot be read. */
+  async function connect(asset: Asset, path: string): Promise<boolean> {
+    if ((await native.fileSize(path)) === null) return false;
     try {
-      const response = await fetch(`${SAMPLES_PATH}manifest.json`);
-      return response.ok ? ((await response.json()) as string[]) : [];
-    } catch {
-      return [];
+      await media.open(path, asset);
+    } catch (error) {
+      // A MediaError is an expected outcome here: the asset simply stays marked as missing.
+      if (!(error instanceof MediaError)) console.error(error);
+      return false;
+    }
+    // Which file an asset points at is not an edit: it must not become an undo step.
+    if (path !== asset.path) store.mutate((p) => updateAsset(p, asset.id, { path, name: baseName(path) }));
+    return true;
+  }
+
+  /** Opens the files of the current project from the paths it remembers. */
+  async function reconnect(): Promise<void> {
+    const generation = media.generation;
+    for (const asset of offlineAssets()) {
+      if (media.generation !== generation) return;
+      await connect(asset, asset.path);
     }
   }
 
-  async function importSamples(): Promise<void> {
-    const names = await listSamples();
-    await importItems(await Promise.all(names.map(async (name) => ({ file: await fetchSample(name) }))));
-  }
-
   /**
-   * Reopens the files of a saved project. Without a user gesture the browser only
-   * lets us reuse permissions it already granted; `interactive` may ask for them.
+   * Asks where each missing file went. Once one is found, the others are looked up
+   * in that same folder first, so a moved folder takes a single question.
    */
-  async function relink(interactive: boolean): Promise<void> {
-    const samples = await listSamples();
-    for (const asset of store.project.assets.filter((a) => !media.isOnline(a.id))) {
-      try {
-        const handle = await loadHandle(asset.id);
-        if (handle) {
-          const state = interactive ? await handle.requestPermission({ mode: 'read' }) : await handle.queryPermission({ mode: 'read' });
-          if (state === 'granted') await media.open(await handle.getFile(), asset);
-        } else if (samples.includes(asset.name)) {
-          await media.open(await fetchSample(asset.name), asset);
-        }
-      } catch (error) {
-        console.error(error);
-        if (interactive) toast(`No pude reconectar «${asset.name}».`, 'error');
-      }
+  async function locateMissing(): Promise<void> {
+    await reconnect();
+    const folders: string[] = [];
+    const generation = media.generation;
+    for (const asset of offlineAssets()) {
+      if (media.generation !== generation) return;
+      let found = false;
+      for (const folder of folders) found ||= await connect(asset, sibling(folder, asset.name));
+      if (found) continue;
+      const [picked] = await native.openDialog({ title: `¿Dónde está «${asset.name}»?`, filters: MEDIA_FILTERS });
+      if (!picked || media.generation !== generation) return;
+      if (await connect(asset, picked)) folders.push(picked);
+      else toast(`No pude abrir «${baseName(picked)}».`, 'error');
     }
   }
 
@@ -160,7 +148,7 @@ export function createActions(store: Store, media: MediaLibrary, engine: Engine)
   }
 
   return {
-    importItems, pickFiles, importDrop, importSamples, listSamples, relink, deleteAsset, addToTimeline,
+    importPaths, pickFiles, importDrop, importSamples, listSamples, reconnect, locateMissing, deleteAsset, addToTimeline,
     splitAtPlayhead, deleteSelection, selectedClip, clipInViewer, clipTime, setProp,
   };
 }

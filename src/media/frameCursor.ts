@@ -53,6 +53,8 @@ export class FrameCursor {
   private start(): Promise<void> {
     this.running ??= this.pump()
       .catch((error) => {
+        // A decoder cut short on purpose (its clip or file went away) is not a failure.
+        if (this.disposed) return;
         this.error = error;
         console.error('Fallo al descodificar', error);
       })

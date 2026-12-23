@@ -9,7 +9,7 @@ import { snapTo, timecode } from './time';
 import type { Asset, Project } from './types';
 
 const asset = (duration = 10, kind: Asset['kind'] = 'video'): Asset => ({
-  id: `a${duration}${kind}`, name: 'clip.mp4', kind, duration, width: 1920, height: 1080, rotation: 0, fps: 30,
+  id: `a${duration}${kind}`, name: 'clip.mp4', path: '/media/clip.mp4', kind, duration, width: 1920, height: 1080, rotation: 0, fps: 30,
   hasAudio: true, videoTracks: kind === 'video' ? 1 : 0, codec: 'avc', projection: 'flat', lensFov: 200, lensSwap: false,
 });
 

@@ -44,7 +44,7 @@ export function createMediaBin(app: AppContext): HTMLElement {
     return h('article', {
       class: `asset asset-${asset.kind === 'audio' ? 'audio' : asset.projection} ${online ? '' : 'is-offline'}`,
       draggable: online,
-      title: online ? 'Arrastra a la línea de tiempo o haz doble clic para añadirlo al final' : 'Archivo sin conectar',
+      title: online ? `${asset.path}\nArrastra a la línea de tiempo o haz doble clic para añadirlo al final` : `No encuentro ${asset.path}`,
       ondragstart: (event: DragEvent) => {
         dragState.assetId = asset.id;
         event.dataTransfer?.setData('text/plain', asset.name);
@@ -56,7 +56,7 @@ export function createMediaBin(app: AppContext): HTMLElement {
       h('div', { class: 'asset-thumb' }, thumb ? h('img', { src: thumb, alt: '', draggable: false }) : icon(kindIcon)),
       h('div', { class: 'asset-body' },
         h('div', { class: 'asset-name' }, asset.name),
-        h('div', { class: 'asset-meta' }, online ? meta : 'Sin conectar'),
+        h('div', { class: 'asset-meta' }, online ? meta : 'No encuentro el archivo'),
         asset.kind === 'video' && h('span', { class: 'chip' }, PROJECTION_LABEL[asset.projection]),
       ),
       iconButton('trash', `Quitar ${asset.name} del proyecto`, () => actions.deleteAsset(asset), 'asset-remove'),
@@ -68,8 +68,8 @@ export function createMediaBin(app: AppContext): HTMLElement {
     const offline = assets.filter((a) => !media.isOnline(a.id)).length;
     relinkBar.hidden = offline === 0;
     relinkBar.replaceChildren(
-      h('span', null, offline === 1 ? '1 archivo sin conectar' : `${offline} archivos sin conectar`),
-      h('button', { class: 'btn btn-accent', type: 'button', onclick: () => void actions.relink(true) }, icon('link'), 'Reconectar'),
+      h('span', null, offline === 1 ? 'Falta 1 archivo' : `Faltan ${offline} archivos`),
+      h('button', { class: 'btn btn-accent', type: 'button', onclick: () => void actions.locateMissing() }, icon('link'), 'Localizar'),
     );
     if (assets.length > 0) {
       list.replaceChildren(...assets.map(card));
@@ -77,7 +77,7 @@ export function createMediaBin(app: AppContext): HTMLElement {
     }
     list.replaceChildren(h('div', { class: 'bin-empty' },
       h('p', { class: 'bin-empty-title' }, 'Suelta aquí tus vídeos'),
-      h('p', null, 'MP4, MOV del iPhone, 360 ya cosidos y .insv de Insta360. Nada sale de tu equipo.'),
+      h('p', null, 'MP4, MOV del iPhone, 360 ya cosidos y .insv de Insta360. Se usan desde donde están, sin copiarlos.'),
       hasSamples && h('button', { class: 'btn', type: 'button', onclick: () => void actions.importSamples() }, 'Cargar clips de ejemplo'),
     ));
   }

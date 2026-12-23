@@ -1,11 +1,12 @@
 import {
-  AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, StreamTarget,
-  canEncodeAudio, getFirstEncodableVideoCodec, type Target,
+  AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, StreamTarget,
+  canEncodeAudio, getFirstEncodableVideoCodec, type StreamTargetChunk,
 } from 'mediabunny';
 import { sequenceDuration } from '../core/project';
 import type { Project } from '../core/types';
 import { scheduleClipAudio } from '../media/audio';
 import type { MediaLibrary } from '../media/library';
+import { native } from '../platform/native';
 import { audibleClips } from '../playback/engine';
 import { FrameRenderer } from '../render/frameRenderer';
 
@@ -15,8 +16,8 @@ const AUDIO_CHUNK_SECONDS = 1;
 export interface ExportOptions {
   /** Video bitrate in bits per second. */
   readonly bitrate: number;
-  /** Where to write. Without it the file is built in memory and returned as a Blob. */
-  readonly fileHandle?: FileSystemFileHandle;
+  /** Absolute path of the MP4 to write. */
+  readonly path: string;
   readonly onProgress: (fraction: number) => void;
   readonly signal: AbortSignal;
 }
@@ -28,8 +29,12 @@ export function suggestedBitrate(width: number, height: number, fps: number): nu
   return Math.round((width * height * fps * 0.11) / 1e5) * 1e5;
 }
 
-/** Renders the whole sequence to an MP4 (H.264 + AAC). Returns the Blob when no file handle is given. */
-export async function exportSequence(project: Project, media: MediaLibrary, options: ExportOptions): Promise<Blob | null> {
+/**
+ * Renders the whole sequence to an MP4 (H.264 + AAC) on disk. The file only appears at
+ * `options.path` once it is complete: a cancelled or failed export leaves nothing behind
+ * and never touches a file that was already there.
+ */
+export async function exportSequence(project: Project, media: MediaLibrary, options: ExportOptions): Promise<void> {
   const { width, height, fps } = project.sequence;
   const duration = sequenceDuration(project);
   if (duration <= 0) throw new ExportError('La secuencia está vacía.');
@@ -40,17 +45,15 @@ export async function exportSequence(project: Project, media: MediaLibrary, opti
   const audio = await renderAudio(project, media, duration, options.signal);
   const withAudio = audio !== null && (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: SAMPLE_RATE }));
 
-  const file = options.fileHandle ? await options.fileHandle.createWritable() : null;
+  // Opened inside the guarded block below, so every way out of it closes the file.
+  let writer = -1;
   let failed = false;
-  // Closing a file stream commits it. Routed through this wrapper, a cancelled or failed
-  // export discards what it wrote instead, so the file being replaced stays as it was.
-  const writable = file && new WritableStream({
-    write: (chunk) => file.write(chunk),
-    close: () => (failed ? file.abort() : file.close()),
-    abort: (reason) => file.abort(reason),
+  const writable = new WritableStream<StreamTargetChunk>({
+    write: (chunk) => native.write(writer, chunk.data, chunk.position),
+    close: () => native.closeWriter(writer, !failed),
+    abort: () => native.closeWriter(writer, false),
   });
-  const target: Target = writable ? new StreamTarget(writable, { chunked: true }) : new BufferTarget();
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: writable ? false : 'in-memory' }), target });
+  const output = new Output({ format: new Mp4OutputFormat(), target: new StreamTarget(writable, { chunked: true }) });
 
   const canvas = new OffscreenCanvas(width, height);
   const renderer = new FrameRenderer(canvas, media);
@@ -59,7 +62,9 @@ export async function exportSequence(project: Project, media: MediaLibrary, opti
   const audioSource = withAudio ? new AudioBufferSource({ codec: 'aac', bitrate: 192_000 }) : null;
   if (audioSource) output.addAudioTrack(audioSource);
 
+  native.blockSleep(true);
   try {
+    writer = await native.openWriter(options.path);
     await output.start();
     const frames = Math.ceil(duration * fps - 1e-6);
     const writeVideo = async () => {
@@ -87,10 +92,11 @@ export async function exportSequence(project: Project, media: MediaLibrary, opti
     await output.cancel().catch(() => {});
     throw error;
   } finally {
+    native.blockSleep(false);
     renderer.dispose();
+    // Covers a failure before the muxer ever opened its stream. A no-op otherwise.
+    await native.closeWriter(writer, false);
   }
-
-  return target instanceof BufferTarget && target.buffer ? new Blob([target.buffer], { type: 'video/mp4' }) : null;
 }
 
 /** Mixes every audible clip offline. Returns null when the sequence has no sound. */

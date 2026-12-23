@@ -47,9 +47,14 @@ export class FrameRenderer {
     this.compositor.render(visible.map(({ clip, asset }) => this.layer(clip, asset, time)));
   }
 
+  /** Frees every decoder and texture (the media files are about to be closed). */
+  reset(): void {
+    for (const key of [...this.slots.keys()]) this.drop(key);
+  }
+
   /** Frees decoders, textures and the GL context. The renderer is unusable afterwards. */
   dispose(): void {
-    for (const key of [...this.slots.keys()]) this.drop(key);
+    this.reset();
     this.compositor.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 

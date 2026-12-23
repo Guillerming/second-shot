@@ -21,6 +21,8 @@ export interface Keyframe {
 export interface Asset {
   readonly id: string;
   readonly name: string;
+  /** Absolute path of the file on disk. */
+  readonly path: string;
   readonly kind: 'video' | 'audio';
   readonly duration: number;
   /** Display size in pixels (after container rotation). 0 for audio. */

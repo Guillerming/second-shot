@@ -58,7 +58,9 @@ input[type='range'] { accent-color: var(--accent); min-width: 0; }
 .timecode { font: 500 var(--text-base) var(--font-mono); font-variant-numeric: tabular-nums; }
 
 /* ---------- Top bar ---------- */
-.topbar { display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-3) 0 var(--space-4); background: var(--bg-base); }
+/* The top bar doubles as the window's title bar: it drags the window and leaves room for the traffic lights. */
+.topbar { display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-3) 0 86px; background: var(--bg-base); -webkit-app-region: drag; user-select: none; }
+.topbar button { -webkit-app-region: no-drag; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-mark {
   width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--accent); position: relative;
@@ -68,7 +70,9 @@ input[type='range'] { accent-color: var(--accent); min-width: 0; }
   box-shadow: 0 0 0 2px var(--bg-base);
 }
 .brand-name { font-weight: 650; font-size: 0.9375rem; letter-spacing: -0.01em; }
-.project-name { color: var(--text-faint); padding-left: var(--space-4); border-left: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; padding-left: var(--space-4); border-left: 1px solid var(--line); }
+.project-name { color: var(--text); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-location { color: var(--text-faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); }
 .topbar-actions .btn { margin-left: var(--space-2); }
 

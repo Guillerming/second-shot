@@ -9,6 +9,7 @@ import { FrameRenderer } from '../render/frameRenderer';
 const AUDIO_LOOKAHEAD = 1.5;
 /** Clips starting within this many seconds get their audio queued. */
 const AUDIO_PREROLL = 1;
+const AUDIO_WARMUP_DELAY_MS = 300;
 
 /** Clips whose audio should sound: online, not muted, on a track that is not muted. */
 export function audibleClips(project: Project, media: MediaLibrary): Clip[] {
@@ -44,11 +45,20 @@ export class Engine {
     });
     media.onChange(() => { this.dirty = true; });
     requestAnimationFrame(this.tick);
+    // Opening the audio device takes a moment that would otherwise freeze the first Play.
+    setTimeout(() => { this.audio ??= new AudioContext({ latencyHint: 'interactive' }); }, AUDIO_WARMUP_DELAY_MS);
   }
 
   /** Fires on every playhead move and on play/pause. */
   onChange(listener: () => void): void { this.listeners.add(listener); }
   invalidate(): void { this.dirty = true; }
+
+  /** Back to the start with no decoder alive. Call it before closing the media of a project. */
+  reset(): void {
+    this.pause();
+    this.renderer.reset();
+    this.seek(0);
+  }
 
   play(): void {
     if (this.playing) return;

@@ -1,7 +1,8 @@
 import { sequenceDuration } from '../core/project';
 import { Store } from '../core/store';
 import { MediaLibrary } from '../media/library';
-import { loadProject, saveProject } from '../media/persistence';
+import { dirName, native } from '../platform/native';
+import { ProjectFile } from '../platform/projectFile';
 import { Engine } from '../playback/engine';
 import { createActions } from './actions';
 import type { AppContext } from './context';
@@ -12,26 +13,24 @@ import { createMediaBin } from './mediaBin';
 import { createTimeline } from './timeline';
 import { createViewer, createViewerCanvas } from './viewer';
 
-const AUTOSAVE_DELAY_MS = 600;
-
 export async function mountApp(host: HTMLElement): Promise<AppContext> {
   const store = new Store();
   const media = new MediaLibrary();
-  const saved = await loadProject().catch((error) => { console.error(error); return null; });
-  if (saved) store.load(saved);
+  const projectFile = new ProjectFile(store, (message) => toast(message, 'error'));
 
   const canvas = createViewerCanvas();
   const engine = new Engine(canvas, store, media);
   const actions = createActions(store, media, engine);
-  const app: AppContext = { store, media, engine, actions };
+  const app: AppContext = { store, media, engine, actions, projectFile };
 
   const undo = iconButton('undo', 'Deshacer (⌘Z)', () => store.undo());
   const redo = iconButton('redo', 'Rehacer (⇧⌘Z)', () => store.redo());
   const title = h('span', { class: 'project-name' });
+  const location = h('span', { class: 'project-location' });
   host.append(
     h('header', { class: 'topbar' },
       h('div', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), h('span', { class: 'brand-name' }, 'Second Shot')),
-      title,
+      h('div', { class: 'project' }, title, location),
       h('div', { class: 'topbar-actions' },
         undo, redo,
         h('button', { class: 'btn btn-accent', type: 'button', onclick: () => openExportDialog(app) }, icon('export'), 'Exportar'),
@@ -41,29 +40,54 @@ export async function mountApp(host: HTMLElement): Promise<AppContext> {
     createTimeline(app),
   );
 
-  let saveTimer = 0;
-  let lastSaved = store.project;
   const sync = () => {
-    title.textContent = store.project.name;
-    document.title = `${store.project.name} · Second Shot`;
+    const { name } = projectFile;
+    title.textContent = name;
+    location.textContent = projectFile.path ? dirName(projectFile.path).replace(/^\/Users\/[^/]+/, '~') : 'Sin guardar todavía · ⌘S';
+    location.title = projectFile.path ?? 'Tu trabajo se conserva aunque cierres, pero aún no es un archivo tuyo.';
+    native.setDocument(name, projectFile.path);
     undo.disabled = !store.canUndo;
     redo.disabled = !store.canRedo;
-    if (store.project === lastSaved) return;
-    lastSaved = store.project;
-    clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => {
-      saveProject(store.project).catch((error) => {
-        console.error(error);
-        toast('No pude guardar el proyecto en este navegador.', 'error');
-      });
-    }, AUTOSAVE_DELAY_MS);
   };
   store.subscribe(sync);
-  sync();
+  projectFile.onRename(sync);
+
+  // Another project took the place of the current one: drop its media and open the new files.
+  projectFile.onReplace(() => {
+    engine.reset();
+    media.closeAll();
+    store.setUi({ selection: [] });
+    sync();
+    void actions.reconnect();
+  });
 
   bindShortcuts(app);
-  void actions.relink(false);
+  bindCommands(app);
+  await projectFile.restore();
+  sync();
   return app;
+}
+
+/** Commands sent by the app menu (and by the system, when a project file is double clicked). */
+function bindCommands(app: AppContext): void {
+  const { store, actions, projectFile } = app;
+  const typing = () => document.activeElement?.matches('input:not([type=range]), textarea') ?? false;
+  const commands: Record<string, (payload?: unknown) => void> = {
+    new: () => void projectFile.create(),
+    open: () => void projectFile.open(),
+    openPath: (path) => void projectFile.open(String(path)),
+    save: () => void projectFile.save(),
+    saveAs: () => void projectFile.saveAs(),
+    import: () => void actions.pickFiles(),
+    export: () => openExportDialog(app),
+    // While typing, undo belongs to the text field.
+    undo: () => (typing() ? document.execCommand('undo') : store.undo()),
+    redo: () => (typing() ? document.execCommand('redo') : store.redo()),
+  };
+  native.onCommand((command, payload) => {
+    if (document.querySelector('dialog[open]') && command !== 'undo' && command !== 'redo') return;
+    commands[command]?.(payload);
+  });
 }
 
 function bindShortcuts({ store, engine, actions }: AppContext): void {

@@ -1,19 +1,25 @@
 import {
-  ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input, VideoSampleSink,
+  ALL_FORMATS, AudioBufferSink, CanvasSink, Input, StreamSource, VideoSampleSink,
   type InputAudioTrack, type InputVideoTrack,
 } from 'mediabunny';
 import { newId } from '../core/project';
 import type { Asset, Projection } from '../core/types';
+import { baseName, native } from '../platform/native';
 
-export const MEDIA_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.mkv', '.webm', '.insv', '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'];
+export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'm4v', 'mkv', 'webm', 'insv'];
+export const AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'];
+/** Bytes of each file kept in memory by the reader. Generous: seeking a long clip jumps around its index. */
+const READ_CACHE_BYTES = 64 * 1024 * 1024;
 const THUMB_COUNT = 6;
 const THUMB_HEIGHT = 72;
 const DEFAULT_LENS_FOV = 200;
 
 /** Everything about an asset that cannot be serialised: the open file and its decoders. */
 export interface MediaRuntime {
-  readonly file: File;
+  readonly path: string;
   readonly input: Input;
+  /** Set once the file is closed, so work still in flight for it stops quietly. */
+  closed: boolean;
   readonly videoTracks: readonly InputVideoTrack[];
   readonly audioTrack: InputAudioTrack | null;
   thumbs: readonly { time: number; url: string }[];
@@ -24,16 +30,39 @@ export class MediaError extends Error {}
 /** Open files by asset id. Assets of a reopened project stay offline until relinked. */
 export class MediaLibrary {
   private runtimes = new Map<string, MediaRuntime>();
+  /** Bumped every time all files are closed at once. Lets slow work notice the project it started on is gone. */
+  generation = 0;
   private listeners = new Set<() => void>();
 
   get(assetId: string): MediaRuntime | undefined { return this.runtimes.get(assetId); }
   isOnline(assetId: string): boolean { return this.runtimes.has(assetId); }
   onChange(listener: () => void): void { this.listeners.add(listener); }
 
-  /** Probes a file and registers it. With `existing`, relinks that asset instead of creating one. */
-  async open(file: File, existing?: Asset): Promise<Asset> {
-    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
-    if (!(await input.canRead())) throw new MediaError(`No reconozco el formato de «${file.name}».`);
+  /** Probes the file at `path` and registers it. With `existing`, reconnects that asset instead of creating one. */
+  async open(path: string, existing?: Asset): Promise<Asset> {
+    const name = baseName(path);
+    const generation = this.generation;
+    const size = await native.fileSize(path);
+    if (size === null) throw new MediaError(`No encuentro «${name}» en el disco.`);
+    const input = new Input({
+      formats: ALL_FORMATS,
+      source: new StreamSource({
+        getSize: () => size,
+        read: (start, end) => native.read(path, start, end),
+        prefetchProfile: 'fileSystem',
+        maxCacheSize: READ_CACHE_BYTES,
+      }),
+    });
+    try {
+      return await this.register(path, name, input, generation, existing);
+    } catch (error) {
+      input.dispose();
+      throw error;
+    }
+  }
+
+  private async register(path: string, name: string, input: Input, generation: number, existing?: Asset): Promise<Asset> {
+    if (!(await input.canRead())) throw new MediaError(`No reconozco el formato de «${name}».`);
 
     const allVideo = await input.getVideoTracks();
     const decodable = await Promise.all(allVideo.map((t) => t.canDecode()));
@@ -42,16 +71,34 @@ export class MediaLibrary {
     const audioTrack = primaryAudio && (await primaryAudio.canDecode()) ? primaryAudio : null;
 
     if (allVideo.length > 0 && videoTracks.length === 0) {
-      throw new MediaError(`Este navegador no puede descodificar el vídeo de «${file.name}» (${allVideo[0].codec ?? 'códec desconocido'}).`);
+      throw new MediaError(`Este equipo no puede descodificar el vídeo de «${name}» (${allVideo[0].codec ?? 'códec desconocido'}).`);
     }
-    if (videoTracks.length === 0 && !audioTrack) throw new MediaError(`«${file.name}» no tiene vídeo ni audio que pueda leer.`);
+    if (videoTracks.length === 0 && !audioTrack) throw new MediaError(`«${name}» no tiene vídeo ni audio que pueda leer.`);
 
+    const video = videoTracks[0];
+    if (existing && existing.kind !== (video ? 'video' : 'audio')) {
+      throw new MediaError(`«${name}» no puede ocupar el lugar de «${existing.name}»: uno es vídeo y el otro solo audio.`);
+    }
+    const asset = existing ?? await this.describe(path, name, input, videoTracks, audioTrack);
+    // The project was swapped while this file was being read: it belongs to nobody now.
+    if (generation !== this.generation) throw new MediaError(`Se cerró el proyecto mientras se abría «${name}».`);
+    const runtime: MediaRuntime = { path, input, closed: false, videoTracks, audioTrack, thumbs: [] };
+    this.runtimes.set(asset.id, runtime);
+    this.emit();
+    if (video) void this.makeThumbs(runtime, video, asset.duration);
+    return asset;
+  }
+
+  private async describe(
+    path: string, name: string, input: Input, videoTracks: readonly InputVideoTrack[], audioTrack: InputAudioTrack | null,
+  ): Promise<Asset> {
     const video = videoTracks[0];
     const duration = await input.computeDuration();
     const fps = video ? (await video.computePacketStats(60)).averagePacketRate : 0;
-    const asset: Asset = existing ?? {
+    return {
       id: newId(),
-      name: file.name,
+      name,
+      path,
       kind: video ? 'video' : 'audio',
       duration,
       width: video?.displayWidth ?? 0,
@@ -61,25 +108,28 @@ export class MediaLibrary {
       hasAudio: audioTrack !== null,
       videoTracks: Math.min(2, videoTracks.length),
       codec: video?.codec ?? audioTrack?.codec ?? '',
-      projection: video ? guessProjection(file.name, video.displayWidth, video.displayHeight, videoTracks.length) : 'flat',
+      projection: video ? guessProjection(name, video.displayWidth, video.displayHeight, videoTracks.length) : 'flat',
       lensFov: DEFAULT_LENS_FOV,
       lensSwap: false,
     };
-
-    const runtime: MediaRuntime = { file, input, videoTracks, audioTrack, thumbs: [] };
-    this.runtimes.set(asset.id, runtime);
-    this.emit();
-    if (video) void this.makeThumbs(runtime, video, duration);
-    return asset;
   }
 
   close(assetId: string): void {
     const runtime = this.runtimes.get(assetId);
     if (!runtime) return;
+    runtime.closed = true;
     runtime.thumbs.forEach((t) => URL.revokeObjectURL(t.url));
     runtime.input.dispose();
     this.runtimes.delete(assetId);
+    const stillUsed = [...this.runtimes.values()].some((r) => r.path === runtime.path);
+    if (!stillUsed) void native.release(runtime.path);
     this.emit();
+  }
+
+  /** Closes every file (another project is about to load). */
+  closeAll(): void {
+    this.generation++;
+    for (const assetId of [...this.runtimes.keys()]) this.close(assetId);
   }
 
   videoSink(assetId: string, trackIndex: number): VideoSampleSink | null {
@@ -109,10 +159,12 @@ export class MediaLibrary {
         const time = times[index++];
         if (!wrapped) continue;
         const blob = await toBlob(wrapped.canvas);
+        if (runtime.closed) return;
         runtime.thumbs = [...runtime.thumbs, { time, url: URL.createObjectURL(blob) }];
         this.emit();
       }
     } catch (error) {
+      if (runtime.closed) return;
       console.error('No se pudieron generar miniaturas', error);
     }
   }

@@ -2,14 +2,16 @@
   "name": "second-shot",
   "version": "0.1.0",
   "private": true,
-  "description": "Editor de vídeo en el navegador con reencuadre 360 en la propia línea de tiempo",
+  "description": "Editor de vídeo de escritorio con reencuadre 360 en la propia línea de tiempo",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --mac",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:app": "npm run build && node tests/app.e2e.mjs",
     "samples": "bash scripts/make-samples.sh"
   },
   "dependencies": {
@@ -18,8 +20,46 @@
     "mediabunny": "^1.66.8"
   },
   "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
+  },
+  "main": "electron/main.mjs",
+  "author": "Guillerming",
+  "build": {
+    "appId": "es.guillerming.secondshot",
+    "productName": "Second Shot",
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "fileAssociations": [
+      {
+        "ext": "secondshot",
+        "name": "Proyecto de Second Shot",
+        "role": "Editor"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.video",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false
+    }
   }
 }
