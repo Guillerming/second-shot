@@ -1,0 +1,25 @@
+{
+  "name": "second-shot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Editor de vídeo en el navegador con reencuadre 360 en la propia línea de tiempo",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "samples": "bash scripts/make-samples.sh"
+  },
+  "dependencies": {
+    "@fontsource-variable/ibm-plex-sans": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "mediabunny": "^1.66.8"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
