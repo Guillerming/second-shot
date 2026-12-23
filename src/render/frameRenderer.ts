@@ -47,8 +47,10 @@ export class FrameRenderer {
     this.compositor.render(visible.map(({ clip, asset }) => this.layer(clip, asset, time)));
   }
 
+  /** Frees decoders, textures and the GL context. The renderer is unusable afterwards. */
   dispose(): void {
     for (const key of [...this.slots.keys()]) this.drop(key);
+    this.compositor.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 
   /** Visible video clips, bottom track first. */

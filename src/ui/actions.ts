@@ -6,7 +6,7 @@ import {
 import type { Store } from '../core/store';
 import type { Asset, Clip, PropName } from '../core/types';
 import { MEDIA_EXTENSIONS, MediaError, type MediaLibrary } from '../media/library';
-import { deleteHandle, loadHandle, saveHandle } from '../media/persistence';
+import { loadHandle, saveHandle } from '../media/persistence';
 import type { Engine } from '../playback/engine';
 import { clamp, toast } from './dom';
 
@@ -110,10 +110,9 @@ export function createActions(store: Store, media: MediaLibrary, engine: Engine)
     }
   }
 
+  /** Removes an asset and its clips. Its file stays open so undo brings everything back intact. */
   function deleteAsset(asset: Asset): void {
     store.commit((p) => removeAsset(p, asset.id));
-    media.close(asset.id);
-    void deleteHandle(asset.id);
   }
 
   /** Adds an asset to a track. Defaults: lowest compatible track, right after its last clip. */

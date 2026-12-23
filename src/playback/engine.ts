@@ -54,7 +54,8 @@ export class Engine {
     if (this.playing) return;
     const duration = sequenceDuration(this.store.project);
     if (duration <= 0) return;
-    if (this.time >= duration - 1e-3) this.time = 0;
+    // Pausing snaps to a frame, which can land just short of the end: treat the last frame as the end.
+    if (this.time >= duration - 1 / this.store.project.sequence.fps) this.time = 0;
     this.audio ??= new AudioContext({ latencyHint: 'interactive' });
     void this.audio.resume();
     this.abort = new AbortController();

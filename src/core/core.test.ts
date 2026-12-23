@@ -57,6 +57,12 @@ describe('timeline', () => {
     expect(right).toMatchObject({ start: 6, in: 4, duration: 6 });
   });
 
+  test('a cut that would leave a sliver changes nothing', () => {
+    const { project, ids } = projectWith(0);
+    expect(splitClip(project, ids[0], 1 / 30)).toBe(project);
+    expect(splitClip(project, ids[0], 10 - 1 / 30)).toBe(project);
+  });
+
   test('a cut outside the clip changes nothing', () => {
     const { project, ids } = projectWith(2);
     expect(splitClip(project, ids[0], 1)).toBe(project);
@@ -148,6 +154,17 @@ describe('store', () => {
     expect(store.project).toBe(before);
     store.redo();
     expect(store.project.name).toBe('b');
+  });
+
+  test('a drag that starts with a rejected move still undoes as one step', () => {
+    const store = new Store();
+    store.commit((p) => ({ ...p, name: 'before' }));
+    store.begin();
+    store.mutate((p) => p);
+    store.mutate((p) => ({ ...p, name: 'dragged' }));
+    store.mutate((p) => ({ ...p, name: 'dropped' }));
+    store.undo();
+    expect(store.project.name).toBe('before');
   });
 
   test('a change that returns the same project leaves no undo step', () => {

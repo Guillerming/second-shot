@@ -40,5 +40,3 @@ export const saveHandle = (assetId: string, handle: FileSystemFileHandle): Promi
 
 export const loadHandle = (assetId: string): Promise<FileSystemFileHandle | undefined> =>
   run('readonly', (s) => s.get(handleKey(assetId)));
-
-export const deleteHandle = (assetId: string): Promise<unknown> => run('readwrite', (s) => s.delete(handleKey(assetId)));

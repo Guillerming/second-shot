@@ -35,8 +35,7 @@ export class Store {
   }
 
   mutate(change: (project: Project) => Project): void {
-    this.apply(change, this.gestureOpen);
-    this.gestureOpen = false;
+    if (this.apply(change, this.gestureOpen)) this.gestureOpen = false;
   }
 
   setUi(patch: Partial<UiState>): void {
@@ -68,15 +67,17 @@ export class Store {
     this.restore(project);
   }
 
-  private apply(change: (project: Project) => Project, record: boolean): void {
+  /** Returns whether the project actually changed. */
+  private apply(change: (project: Project) => Project, record: boolean): boolean {
     const next = change(this.project);
-    if (next === this.project) return;
+    if (next === this.project) return false;
     if (record) {
       this.undoStack = [...this.undoStack.slice(-HISTORY_LIMIT + 1), this.project];
       this.redoStack = [];
     }
     this.project = next;
     this.emit();
+    return true;
   }
 
   private restore(project: Project): void {

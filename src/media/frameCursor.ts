@@ -11,7 +11,8 @@ const EPSILON = 1e-4;
 export class FrameCursor {
   /** Bumps whenever `frame` changes, so callers know when to upload it again. */
   version = 0;
-  failed = false;
+  /** Set when decoding broke. The preview keeps its last frame; the export path throws it. */
+  error: unknown = null;
 
   private iterator: AsyncGenerator<VideoSample, void, unknown> | null = null;
   private current: VideoSample | null = null;
@@ -35,10 +36,11 @@ export class FrameCursor {
   /** Resolves with the exact frame at `time` (export path). */
   async frameAt(time: number): Promise<VideoSample | null> {
     this.target = Math.max(0, time);
-    while (!this.disposed && !this.failed) {
+    while (!this.disposed && !this.error) {
       await this.start();
       if (this.settled()) break;
     }
+    if (this.error) throw this.error;
     return this.current;
   }
 
@@ -51,7 +53,7 @@ export class FrameCursor {
   private start(): Promise<void> {
     this.running ??= this.pump()
       .catch((error) => {
-        this.failed = true;
+        this.error = error;
         console.error('Fallo al descodificar', error);
       })
       .finally(() => { this.running = null; });
@@ -77,6 +79,8 @@ export class FrameCursor {
       } else if (this.next) {
         this.show(this.next);
         this.next = null;
+        // Having moved on, the last seek point is a valid place to seek back to.
+        this.lastSeek = null;
       } else {
         const result = await this.iterator!.next();
         if (result.done) this.ended = true;

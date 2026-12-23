@@ -130,11 +130,12 @@ export function trimClip(project: Project, id: string, edge: 'start' | 'end', ti
   return updateClip(project, id, (c) => ({ ...c, duration: end - c.start }));
 }
 
-/** Cuts a clip in two at a timeline time. Returns the project unchanged if the cut falls outside. */
+/** Cuts a clip in two at a timeline time. Unchanged if the cut falls outside or would leave a piece too short to handle. */
 export function splitClip(project: Project, id: string, time: number): Project {
   const clip = findClip(project, id);
-  if (!clip || time <= clip.start + EPSILON || time >= clipEnd(clip) - EPSILON) return project;
+  if (!clip) return project;
   const leftDuration = time - clip.start;
+  if (leftDuration < MIN_CLIP_DURATION - EPSILON || clip.duration - leftDuration < MIN_CLIP_DURATION - EPSILON) return project;
   const left: Clip = { ...clip, duration: leftDuration, fadeOut: 0 };
   const right: Clip = { ...clip, id: newId(), start: time, in: clip.in + leftDuration, duration: clip.duration - leftDuration, fadeIn: 0 };
   return { ...project, clips: project.clips.flatMap((c) => (c.id === id ? [left, right] : [c])) };

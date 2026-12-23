@@ -153,6 +153,8 @@ export function createTimeline(app: AppContext): HTMLElement {
     const tolerance = SNAP_PIXELS / pps();
     const { fps } = store.project.sequence;
     event.preventDefault();
+    // preventDefault keeps focus where it was; release it so shortcuts stop going to a field.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 
     if (!clip) {
       if (!target.closest('.tl-ruler') && store.ui.selection.length > 0) store.setUi({ selection: [] });

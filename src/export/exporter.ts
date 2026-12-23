@@ -40,8 +40,16 @@ export async function exportSequence(project: Project, media: MediaLibrary, opti
   const audio = await renderAudio(project, media, duration, options.signal);
   const withAudio = audio !== null && (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: SAMPLE_RATE }));
 
-  const writable = options.fileHandle ? await options.fileHandle.createWritable() : null;
-  const target: Target = writable ? new StreamTarget(writable as WritableStream, { chunked: true }) : new BufferTarget();
+  const file = options.fileHandle ? await options.fileHandle.createWritable() : null;
+  let failed = false;
+  // Closing a file stream commits it. Routed through this wrapper, a cancelled or failed
+  // export discards what it wrote instead, so the file being replaced stays as it was.
+  const writable = file && new WritableStream({
+    write: (chunk) => file.write(chunk),
+    close: () => (failed ? file.abort() : file.close()),
+    abort: (reason) => file.abort(reason),
+  });
+  const target: Target = writable ? new StreamTarget(writable, { chunked: true }) : new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: writable ? false : 'in-memory' }), target });
 
   const canvas = new OffscreenCanvas(width, height);
@@ -53,7 +61,7 @@ export async function exportSequence(project: Project, media: MediaLibrary, opti
 
   try {
     await output.start();
-    const frames = Math.ceil(duration * fps);
+    const frames = Math.ceil(duration * fps - 1e-6);
     const writeVideo = async () => {
       for (let frame = 0; frame < frames; frame++) {
         if (options.signal.aborted) throw new DOMException('Exportación cancelada', 'AbortError');
@@ -75,6 +83,7 @@ export async function exportSequence(project: Project, media: MediaLibrary, opti
     await Promise.all([writeVideo(), writeAudio()]);
     await output.finalize();
   } catch (error) {
+    failed = true;
     await output.cancel().catch(() => {});
     throw error;
   } finally {
