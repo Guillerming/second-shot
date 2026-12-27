@@ -41,6 +41,11 @@ function withKeyframes(clip: Clip, prop: PropName, keyframes: readonly Keyframe[
   return { ...clip, keyframes: keyframes.length > 0 ? { ...others, [prop]: keyframes } : others };
 }
 
+/** Writes a keyframe at `sourceTime`, starting the animation if the property had none. */
+export function putKeyframe(clip: Clip, prop: PropName, sourceTime: number, value: number): Clip {
+  return withKeyframes(clip, prop, upsert(clip.keyframes[prop] ?? [], sourceTime, clampProp(prop, value)));
+}
+
 /** Sets a value: writes a keyframe if the property is animated, the base value otherwise. */
 export function setValue(clip: Clip, prop: PropName, sourceTime: number, value: number): Clip {
   const v = clampProp(prop, value);

@@ -1,0 +1,2308 @@
+[
+  {
+    "name": "project_get",
+    "description": "Start here. The project open in Second Shot: its file, its sequences, its cameras and colour tables, how many files the library has and where the playhead is. Every change made through these commands shows in the app at once and is one step of its undo history.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "reference_get",
+    "description": "What the editor understands: every clip property with its range and what it does, blend modes, built-in filters, sequence formats, default text styles and the units used. Read it once before editing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "project_save",
+    "description": "Saves the project. A project that already has a file saves itself after every change, so this is for giving it a file (path) or a copy under another name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of the .secondshot file to write.",
+          "pattern": "^/"
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "Replace the file if there is one already. Default false."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "project_open",
+    "description": "Opens another project in place of the current one. If the current one has unsaved work with no file, the app asks the user what to do with it first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of a .secondshot file.",
+          "pattern": "^/"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "project_undo",
+    "description": "Undoes the last change to the project, whoever made it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "project_redo",
+    "description": "Redoes the change that was last undone.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "playhead_seek",
+    "description": "Moves the playhead of the app, so the user sees that moment in the monitor.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "number",
+          "description": "Seconds of the timeline.",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "time"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "video_export",
+    "description": "Renders a sequence to an MP4 file (H.264 + AAC). It takes a while: the answer comes when the file is complete.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of the .mp4 file to write.",
+          "pattern": "^/"
+        },
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        },
+        "megabits": {
+          "type": "number",
+          "description": "Video bitrate in megabits per second. Leave it out for the one suggested for the frame size.",
+          "minimum": 0.5,
+          "maximum": 200
+        },
+        "subtitles": {
+          "type": "boolean",
+          "description": "Draw the subtitles on the picture. Default true when the sequence has any."
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "Replace the file if there is one already. Default false."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "sequence_list",
+    "description": "Lists the sequences of the project (timelines; one of them is open in the app).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "sequence_get",
+    "description": "A sequence with its tracks (top to bottom: upper video tracks cover lower ones) and its clips in time order. Times are seconds.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "sequence_add",
+    "description": "Creates an empty sequence. Without a format it takes the one of the open sequence. It can then be nested in another one with clip_add.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name shown on its tab.",
+          "minLength": 1
+        },
+        "width": {
+          "type": "integer",
+          "description": "Frame width in pixels. Even.",
+          "minimum": 16,
+          "maximum": 7680
+        },
+        "height": {
+          "type": "integer",
+          "description": "Frame height in pixels. Even.",
+          "minimum": 16,
+          "maximum": 7680
+        },
+        "fps": {
+          "type": "number",
+          "description": "Frames per second.",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "open": {
+          "type": "boolean",
+          "description": "Show it on the timeline once created. Default true."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "sequence_edit",
+    "description": "Renames a sequence or changes its frame size or frame rate.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name shown on its tab.",
+          "minLength": 1
+        },
+        "width": {
+          "type": "integer",
+          "description": "Frame width in pixels. Even.",
+          "minimum": 16,
+          "maximum": 7680
+        },
+        "height": {
+          "type": "integer",
+          "description": "Frame height in pixels. Even.",
+          "minimum": 16,
+          "maximum": 7680
+        },
+        "fps": {
+          "type": "number",
+          "description": "Frames per second.",
+          "minimum": 1,
+          "maximum": 120
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "sequence_delete",
+    "description": "Deletes a sequence and every clip that showed it inside other sequences. A project always keeps one sequence.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence to delete."
+        }
+      },
+      "required": [
+        "sequenceId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "sequence_open",
+    "description": "Shows a sequence on the timeline and in the monitor of the app.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence to open."
+        }
+      },
+      "required": [
+        "sequenceId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "sequence_nest",
+    "description": "Precomposes: moves clips of one sequence into a new sequence of their own and leaves a single clip in their place that shows it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Clip id."
+          },
+          "description": "The clips to move. All from the same sequence.",
+          "minItems": 1
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the new sequence.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "clipIds"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "track_add",
+    "description": "Adds a track to a sequence. Subtitle tracks go to the top, video tracks above the other video tracks, audio tracks to the bottom.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "video",
+            "audio",
+            "subtitle"
+          ],
+          "description": "What the track holds."
+        },
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "track_edit",
+    "description": "Renames a track, hides or silences it (muted), or changes how every subtitle on a subtitle track is drawn.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "description": "Id of the track."
+        },
+        "name": {
+          "type": "string",
+          "description": "Short name shown in the timeline.",
+          "minLength": 1
+        },
+        "muted": {
+          "type": "boolean",
+          "description": "A muted video or subtitle track is not drawn; a muted audio track is not heard."
+        },
+        "textStyle": {
+          "type": "object",
+          "properties": {
+            "font": {
+              "type": "string",
+              "description": "Font family, as installed on this machine.",
+              "minLength": 1
+            },
+            "size": {
+              "type": "number",
+              "description": "Height of the letters in pixels of the sequence.",
+              "minimum": 4,
+              "maximum": 2000
+            },
+            "weight": {
+              "type": "integer",
+              "description": "100 (thin) to 900 (black).",
+              "minimum": 100,
+              "maximum": 900
+            },
+            "italic": {
+              "type": "boolean",
+              "description": "Slanted letters."
+            },
+            "color": {
+              "type": "string",
+              "description": "Colour of the letters. As #rrggbb.",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "description": "How the lines line up."
+            },
+            "lineHeight": {
+              "type": "number",
+              "description": "Line spacing as a multiple of the size.",
+              "minimum": 0.5,
+              "maximum": 4
+            },
+            "tracking": {
+              "type": "number",
+              "description": "Extra space between letters, in pixels.",
+              "minimum": -50,
+              "maximum": 200
+            },
+            "wrap": {
+              "type": "number",
+              "description": "Widest a line gets, as a percentage of the frame width. 0 never wraps.",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "strokeColor": {
+              "type": "string",
+              "description": "Colour of the outline. As #rrggbb.",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "description": "Thickness of the outline in pixels. 0 draws none.",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "shadow": {
+              "type": "number",
+              "description": "Strength of the drop shadow, 0 to 100.",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "boxColor": {
+              "type": "string",
+              "description": "Colour of the box behind the text. As #rrggbb.",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "boxOpacity": {
+              "type": "number",
+              "description": "0 to 100. 0 draws no box.",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "boxPadding": {
+              "type": "number",
+              "description": "Space between the text and the edge of its box, in pixels.",
+              "minimum": 0,
+              "maximum": 500
+            },
+            "boxRadius": {
+              "type": "number",
+              "description": "Roundness of the corners of the box, as a percentage.",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "description": "Text style fields to change."
+        }
+      },
+      "required": [
+        "trackId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "track_delete",
+    "description": "Deletes a track and the clips on it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "description": "Id of the track."
+        }
+      },
+      "required": [
+        "trackId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "clip_get",
+    "description": "Everything about one clip: its properties, keyframes (in timeline seconds), masks, sound and text.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "description": "Id of the clip."
+        }
+      },
+      "required": [
+        "clipId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "clip_add",
+    "description": "Puts a clip on a sequence: a file of the library, a title, a subtitle, an adjustment layer or another sequence. Without a start, media goes after the last clip of its track and the rest at the playhead. A track of the right kind is created when there is none.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "asset"
+                  ],
+                  "description": "A file of the library: video, audio or image."
+                },
+                "assetId": {
+                  "type": "string",
+                  "description": "Id of the asset."
+                }
+              },
+              "required": [
+                "type",
+                "assetId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "title"
+                  ],
+                  "description": "Text drawn on the picture."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What it says. Line breaks are kept."
+                },
+                "style": {
+                  "type": "object",
+                  "properties": {
+                    "font": {
+                      "type": "string",
+                      "description": "Font family, as installed on this machine.",
+                      "minLength": 1
+                    },
+                    "size": {
+                      "type": "number",
+                      "description": "Height of the letters in pixels of the sequence.",
+                      "minimum": 4,
+                      "maximum": 2000
+                    },
+                    "weight": {
+                      "type": "integer",
+                      "description": "100 (thin) to 900 (black).",
+                      "minimum": 100,
+                      "maximum": 900
+                    },
+                    "italic": {
+                      "type": "boolean",
+                      "description": "Slanted letters."
+                    },
+                    "color": {
+                      "type": "string",
+                      "description": "Colour of the letters. As #rrggbb.",
+                      "pattern": "^#[0-9a-fA-F]{6}$"
+                    },
+                    "align": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "center",
+                        "right"
+                      ],
+                      "description": "How the lines line up."
+                    },
+                    "lineHeight": {
+                      "type": "number",
+                      "description": "Line spacing as a multiple of the size.",
+                      "minimum": 0.5,
+                      "maximum": 4
+                    },
+                    "tracking": {
+                      "type": "number",
+                      "description": "Extra space between letters, in pixels.",
+                      "minimum": -50,
+                      "maximum": 200
+                    },
+                    "wrap": {
+                      "type": "number",
+                      "description": "Widest a line gets, as a percentage of the frame width. 0 never wraps.",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "strokeColor": {
+                      "type": "string",
+                      "description": "Colour of the outline. As #rrggbb.",
+                      "pattern": "^#[0-9a-fA-F]{6}$"
+                    },
+                    "strokeWidth": {
+                      "type": "number",
+                      "description": "Thickness of the outline in pixels. 0 draws none.",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "shadow": {
+                      "type": "number",
+                      "description": "Strength of the drop shadow, 0 to 100.",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "boxColor": {
+                      "type": "string",
+                      "description": "Colour of the box behind the text. As #rrggbb.",
+                      "pattern": "^#[0-9a-fA-F]{6}$"
+                    },
+                    "boxOpacity": {
+                      "type": "number",
+                      "description": "0 to 100. 0 draws no box.",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "boxPadding": {
+                      "type": "number",
+                      "description": "Space between the text and the edge of its box, in pixels.",
+                      "minimum": 0,
+                      "maximum": 500
+                    },
+                    "boxRadius": {
+                      "type": "number",
+                      "description": "Roundness of the corners of the box, as a percentage.",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false,
+                  "description": "Text style fields to change."
+                }
+              },
+              "required": [
+                "type",
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "subtitle"
+                  ],
+                  "description": "A subtitle, drawn with the style of its track."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What it says."
+                }
+              },
+              "required": [
+                "type",
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "adjustment"
+                  ],
+                  "description": "An adjustment layer: shows nothing of its own and regrades everything under it."
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "sequence"
+                  ],
+                  "description": "Another sequence, nested."
+                },
+                "sequenceId": {
+                  "type": "string",
+                  "description": "Id of the sequence to nest."
+                }
+              },
+              "required": [
+                "type",
+                "sequenceId"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "What the clip shows."
+        },
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        },
+        "trackId": {
+          "type": "string",
+          "description": "Track to put it on. It must be of the right kind (audio files on audio tracks, subtitles on subtitle tracks, the rest on video tracks)."
+        },
+        "start": {
+          "type": "number",
+          "description": "Where it starts on the timeline, seconds. If that spot is taken it goes to the closest free one.",
+          "minimum": 0
+        },
+        "in": {
+          "type": "number",
+          "description": "First second of the source to use. Default 0.",
+          "minimum": 0
+        },
+        "duration": {
+          "type": "number",
+          "description": "How long it lasts, seconds. Default: the whole file, or a few seconds for what has no length of its own.",
+          "minimum": 0.1
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "clip_edit",
+    "description": "Changes a clip: where it is (trackId, start), which part of its source it uses (in, duration), how fast it runs (speed), its text, its look (props, lens, blend, filter) or its sound. Only the fields given change. Animated properties are changed with the keyframe commands.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "description": "Id of the clip."
+        },
+        "trackId": {
+          "type": "string",
+          "description": "Move it to this track, of the same kind as its own."
+        },
+        "start": {
+          "type": "number",
+          "description": "Move it to this second of the timeline. If the spot is taken it goes to the closest free one.",
+          "minimum": 0
+        },
+        "in": {
+          "type": "number",
+          "description": "First second of the source to use.",
+          "minimum": 0
+        },
+        "duration": {
+          "type": "number",
+          "description": "How long it lasts on the timeline, seconds.",
+          "minimum": 0.1
+        },
+        "speed": {
+          "type": "number",
+          "description": "How fast the source runs: 1 as shot, 2 twice as fast, 0.5 at half speed. Picture and sound alike; the sound gets higher or lower with it, as tape does. Given without duration, the clip keeps the stretch of source it shows and gets shorter or longer to fit it, stopping at the next clip on its track. Only for video, audio and nested sequences.",
+          "minimum": 0.1,
+          "maximum": 16
+        },
+        "text": {
+          "type": "string",
+          "description": "Titles and subtitles: what it says."
+        },
+        "style": {
+          "type": "object",
+          "properties": {
+            "font": {
+              "type": "string",
+              "description": "Font family, as installed on this machine.",
+              "minLength": 1
+            },
+            "size": {
+              "type": "number",
+              "description": "Height of the letters in pixels of the sequence.",
+              "minimum": 4,
+              "maximum": 2000
+            },
+            "weight": {
+              "type": "integer",
+              "description": "100 (thin) to 900 (black).",
+              "minimum": 100,
+              "maximum": 900
+            },
+            "italic": {
+              "type": "boolean",
+              "description": "Slanted letters."
+            },
+            "color": {
+              "type": "string",
+              "description": "Colour of the letters. As #rrggbb.",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "description": "How the lines line up."
+            },
+            "lineHeight": {
+              "type": "number",
+              "description": "Line spacing as a multiple of the size.",
+              "minimum": 0.5,
+              "maximum": 4
+            },
+            "tracking": {
+              "type": "number",
+              "description": "Extra space between letters, in pixels.",
+              "minimum": -50,
+              "maximum": 200
+            },
+            "wrap": {
+              "type": "number",
+              "description": "Widest a line gets, as a percentage of the frame width. 0 never wraps.",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "strokeColor": {
+              "type": "string",
+              "description": "Colour of the outline. As #rrggbb.",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "description": "Thickness of the outline in pixels. 0 draws none.",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "shadow": {
+              "type": "number",
+              "description": "Strength of the drop shadow, 0 to 100.",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "boxColor": {
+              "type": "string",
+              "description": "Colour of the box behind the text. As #rrggbb.",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "boxOpacity": {
+              "type": "number",
+              "description": "0 to 100. 0 draws no box.",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "boxPadding": {
+              "type": "number",
+              "description": "Space between the text and the edge of its box, in pixels.",
+              "minimum": 0,
+              "maximum": 500
+            },
+            "boxRadius": {
+              "type": "number",
+              "description": "Roundness of the corners of the box, as a percentage.",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "description": "Text style fields to change."
+        },
+        "props": {
+          "type": "object",
+          "properties": {
+            "yaw": {
+              "type": "number",
+              "description": "Giro (°).",
+              "minimum": -3600,
+              "maximum": 3600
+            },
+            "pitch": {
+              "type": "number",
+              "description": "Inclinación (°).",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "roll": {
+              "type": "number",
+              "description": "Alabeo (°).",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "fov": {
+              "type": "number",
+              "description": "Campo de visión (°).",
+              "minimum": 20,
+              "maximum": 320
+            },
+            "x": {
+              "type": "number",
+              "description": "Posición X (%).",
+              "minimum": -200,
+              "maximum": 200
+            },
+            "y": {
+              "type": "number",
+              "description": "Posición Y (%).",
+              "minimum": -200,
+              "maximum": 200
+            },
+            "scale": {
+              "type": "number",
+              "description": "Escala (%).",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "rotation": {
+              "type": "number",
+              "description": "Rotación (°).",
+              "minimum": -3600,
+              "maximum": 3600
+            },
+            "opacity": {
+              "type": "number",
+              "description": "Opacidad (%).",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "exposure": {
+              "type": "number",
+              "description": "Exposición (EV).",
+              "minimum": -4,
+              "maximum": 4
+            },
+            "brightness": {
+              "type": "number",
+              "description": "Brillo.",
+              "minimum": -100,
+              "maximum": 100
+            },
+            "contrast": {
+              "type": "number",
+              "description": "Contraste.",
+              "minimum": -100,
+              "maximum": 100
+            },
+            "blacks": {
+              "type": "number",
+              "description": "Negros (%).",
+              "minimum": 0,
+              "maximum": 95
+            },
+            "whites": {
+              "type": "number",
+              "description": "Blancos (%).",
+              "minimum": 0,
+              "maximum": 95
+            },
+            "gamma": {
+              "type": "number",
+              "description": "Medios tonos.",
+              "minimum": 0.2,
+              "maximum": 5
+            },
+            "saturation": {
+              "type": "number",
+              "description": "Saturación.",
+              "minimum": -100,
+              "maximum": 100
+            },
+            "temperature": {
+              "type": "number",
+              "description": "Temperatura.",
+              "minimum": -100,
+              "maximum": 100
+            },
+            "tint": {
+              "type": "number",
+              "description": "Matiz verde-magenta.",
+              "minimum": -100,
+              "maximum": 100
+            },
+            "hue": {
+              "type": "number",
+              "description": "Tono (°).",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "colorize": {
+              "type": "number",
+              "description": "Coloración (%).",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "colorizeHue": {
+              "type": "number",
+              "description": "Color del tinte (°).",
+              "minimum": 0,
+              "maximum": 360
+            },
+            "filterAmount": {
+              "type": "number",
+              "description": "Intensidad del filtro (%).",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "description": "Property values to set. reference_get explains each one."
+        },
+        "lens": {
+          "type": "string",
+          "enum": [
+            "rect",
+            "stereo"
+          ],
+          "description": "360 clips: rect is a normal lens; stereo is the \"little planet\" lens, for very wide views."
+        },
+        "blend": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "multiply",
+            "screen",
+            "overlay",
+            "softlight",
+            "add",
+            "darken",
+            "lighten",
+            "difference"
+          ],
+          "description": "How the clip mixes with what is under it."
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Id of a built-in filter or of a LUT of the project. null removes it."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "masksFollow": {
+          "type": "boolean",
+          "description": "Whether its masks move, scale and turn with the clip instead of staying put on the frame."
+        },
+        "volume": {
+          "type": "number",
+          "description": "Gain: 1 leaves the sound as it is, 0 silences it.",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "muted": {
+          "type": "boolean",
+          "description": "Silences the clip."
+        },
+        "fadeIn": {
+          "type": "number",
+          "description": "Seconds the picture and the sound take to come in.",
+          "minimum": 0
+        },
+        "fadeOut": {
+          "type": "number",
+          "description": "Seconds they take to go out.",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "clipId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "clip_delete",
+    "description": "Deletes clips. With ripple, the later clips of each track slide left to close the gap.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Id of the clip."
+          },
+          "description": "The clips to delete.",
+          "minItems": 1
+        },
+        "ripple": {
+          "type": "boolean",
+          "description": "Close the gaps they leave. Default false."
+        }
+      },
+      "required": [
+        "clipIds"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "clip_split",
+    "description": "Cuts clips in two at a moment of the timeline: the ones given, or every clip under that moment.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "number",
+          "description": "Where to cut, seconds of the timeline.",
+          "minimum": 0
+        },
+        "clipIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Id of the clip."
+          },
+          "description": "The clips to cut. Leave it out to cut every clip under that moment.",
+          "minItems": 0
+        },
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        }
+      },
+      "required": [
+        "time"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "keyframe_add",
+    "description": "Animates a property of a clip: writes a keyframe with a value at a moment. The first keyframe starts the animation; between keyframes the value eases from one to the next. A reframing move on a 360 clip is two keyframes of yaw, pitch or fov.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "description": "Id of the clip."
+        },
+        "prop": {
+          "type": "string",
+          "enum": [
+            "yaw",
+            "pitch",
+            "roll",
+            "fov",
+            "x",
+            "y",
+            "scale",
+            "rotation",
+            "opacity",
+            "exposure",
+            "brightness",
+            "contrast",
+            "blacks",
+            "whites",
+            "gamma",
+            "saturation",
+            "temperature",
+            "tint",
+            "hue",
+            "colorize",
+            "colorizeHue",
+            "filterAmount"
+          ],
+          "description": "Name of the property. reference_get lists them with their ranges."
+        },
+        "time": {
+          "type": "number",
+          "description": "Moment of the timeline, seconds. It must fall inside the clip.",
+          "minimum": 0
+        },
+        "value": {
+          "type": "number",
+          "description": "Value at that moment. It is held within the range of the property."
+        }
+      },
+      "required": [
+        "clipId",
+        "prop",
+        "time",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "keyframe_edit",
+    "description": "Changes the value of an existing keyframe, moves it to another moment, or both.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "description": "Id of the clip."
+        },
+        "prop": {
+          "type": "string",
+          "enum": [
+            "yaw",
+            "pitch",
+            "roll",
+            "fov",
+            "x",
+            "y",
+            "scale",
+            "rotation",
+            "opacity",
+            "exposure",
+            "brightness",
+            "contrast",
+            "blacks",
+            "whites",
+            "gamma",
+            "saturation",
+            "temperature",
+            "tint",
+            "hue",
+            "colorize",
+            "colorizeHue",
+            "filterAmount"
+          ],
+          "description": "Name of the property. reference_get lists them with their ranges."
+        },
+        "time": {
+          "type": "number",
+          "description": "Moment of the keyframe to change, seconds of the timeline.",
+          "minimum": 0
+        },
+        "value": {
+          "type": "number",
+          "description": "Its new value."
+        },
+        "newTime": {
+          "type": "number",
+          "description": "Its new moment, seconds of the timeline. It must fall inside the clip.",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "clipId",
+        "prop",
+        "time"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "keyframe_delete",
+    "description": "Removes one keyframe, or with no time every keyframe of the property, which stops its animation. The property keeps the value it had at that point.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "description": "Id of the clip."
+        },
+        "prop": {
+          "type": "string",
+          "enum": [
+            "yaw",
+            "pitch",
+            "roll",
+            "fov",
+            "x",
+            "y",
+            "scale",
+            "rotation",
+            "opacity",
+            "exposure",
+            "brightness",
+            "contrast",
+            "blacks",
+            "whites",
+            "gamma",
+            "saturation",
+            "temperature",
+            "tint",
+            "hue",
+            "colorize",
+            "colorizeHue",
+            "filterAmount"
+          ],
+          "description": "Name of the property. reference_get lists them with their ranges."
+        },
+        "time": {
+          "type": "number",
+          "description": "Moment of the keyframe to remove. Leave it out to remove them all.",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "clipId",
+        "prop"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "mask_add",
+    "description": "Adds a mask to a clip so only part of it shows: a rectangle, an ellipse, a hand-drawn outline or a greyscale picture. Several masks combine in order.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "description": "Id of the clip."
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "rect"
+                  ],
+                  "description": "A rectangle."
+                },
+                "x": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame width: 0 is the left edge, 1 the right."
+                },
+                "y": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame height: 0 is the top, 1 the bottom."
+                },
+                "width": {
+                  "type": "number",
+                  "description": "Width as a fraction of the frame width.",
+                  "minimum": 0.001
+                },
+                "height": {
+                  "type": "number",
+                  "description": "Height as a fraction of the frame height.",
+                  "minimum": 0.001
+                },
+                "rotation": {
+                  "type": "number",
+                  "description": "Degrees, clockwise."
+                },
+                "radius": {
+                  "type": "number",
+                  "description": "Roundness of the corners, 0 to 100.",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "ellipse"
+                  ],
+                  "description": "An ellipse."
+                },
+                "x": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame width: 0 is the left edge, 1 the right."
+                },
+                "y": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame height: 0 is the top, 1 the bottom."
+                },
+                "width": {
+                  "type": "number",
+                  "description": "Width as a fraction of the frame width.",
+                  "minimum": 0.001
+                },
+                "height": {
+                  "type": "number",
+                  "description": "Height as a fraction of the frame height.",
+                  "minimum": 0.001
+                },
+                "rotation": {
+                  "type": "number",
+                  "description": "Degrees, clockwise."
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "path"
+                  ],
+                  "description": "A closed outline drawn point by point."
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "description": "Fraction of the frame width."
+                      },
+                      "y": {
+                        "type": "number",
+                        "description": "Fraction of the frame height."
+                      },
+                      "smooth": {
+                        "type": "boolean",
+                        "description": "The outline curves through the point instead of turning a corner on it. Default false."
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The points, in order. At least three.",
+                  "minItems": 3
+                }
+              },
+              "required": [
+                "type",
+                "points"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "image"
+                  ],
+                  "description": "A greyscale picture of the library: white shows, black hides."
+                },
+                "assetId": {
+                  "type": "string",
+                  "description": "Id of an image asset."
+                },
+                "x": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame width: 0 is the left edge, 1 the right."
+                },
+                "y": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame height: 0 is the top, 1 the bottom."
+                },
+                "width": {
+                  "type": "number",
+                  "description": "Width as a fraction of the frame width.",
+                  "minimum": 0.001
+                },
+                "height": {
+                  "type": "number",
+                  "description": "Height as a fraction of the frame height.",
+                  "minimum": 0.001
+                },
+                "rotation": {
+                  "type": "number",
+                  "description": "Degrees, clockwise."
+                }
+              },
+              "required": [
+                "type",
+                "assetId"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "The shape. Positions and sizes are fractions of the frame (of the clip itself when its masks follow it). Fields left out take their defaults: a centred shape."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name shown in the inspector.",
+          "minLength": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "add",
+            "subtract",
+            "intersect"
+          ],
+          "description": "How it combines with the masks before it: add shows more, subtract hides, intersect keeps what both show."
+        },
+        "invert": {
+          "type": "boolean",
+          "description": "Shows what is outside the shape instead of what is inside."
+        },
+        "feather": {
+          "type": "number",
+          "description": "Softness of the edge, as a percentage of the frame height.",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "opacity": {
+          "type": "number",
+          "description": "0 to 100.",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "clipId",
+        "shape"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "mask_edit",
+    "description": "Changes a mask: its shape (only the fields given, or a whole new shape when the type changes), how it combines, its edge or its opacity.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "description": "Id of the clip."
+        },
+        "maskId": {
+          "type": "string",
+          "description": "Id of the mask."
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "rect"
+                  ],
+                  "description": "A rectangle."
+                },
+                "x": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame width: 0 is the left edge, 1 the right."
+                },
+                "y": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame height: 0 is the top, 1 the bottom."
+                },
+                "width": {
+                  "type": "number",
+                  "description": "Width as a fraction of the frame width.",
+                  "minimum": 0.001
+                },
+                "height": {
+                  "type": "number",
+                  "description": "Height as a fraction of the frame height.",
+                  "minimum": 0.001
+                },
+                "rotation": {
+                  "type": "number",
+                  "description": "Degrees, clockwise."
+                },
+                "radius": {
+                  "type": "number",
+                  "description": "Roundness of the corners, 0 to 100.",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "ellipse"
+                  ],
+                  "description": "An ellipse."
+                },
+                "x": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame width: 0 is the left edge, 1 the right."
+                },
+                "y": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame height: 0 is the top, 1 the bottom."
+                },
+                "width": {
+                  "type": "number",
+                  "description": "Width as a fraction of the frame width.",
+                  "minimum": 0.001
+                },
+                "height": {
+                  "type": "number",
+                  "description": "Height as a fraction of the frame height.",
+                  "minimum": 0.001
+                },
+                "rotation": {
+                  "type": "number",
+                  "description": "Degrees, clockwise."
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "path"
+                  ],
+                  "description": "A closed outline drawn point by point."
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "description": "Fraction of the frame width."
+                      },
+                      "y": {
+                        "type": "number",
+                        "description": "Fraction of the frame height."
+                      },
+                      "smooth": {
+                        "type": "boolean",
+                        "description": "The outline curves through the point instead of turning a corner on it. Default false."
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The points, in order. At least three.",
+                  "minItems": 3
+                }
+              },
+              "required": [
+                "type",
+                "points"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "image"
+                  ],
+                  "description": "A greyscale picture of the library: white shows, black hides."
+                },
+                "assetId": {
+                  "type": "string",
+                  "description": "Id of an image asset."
+                },
+                "x": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame width: 0 is the left edge, 1 the right."
+                },
+                "y": {
+                  "type": "number",
+                  "description": "Centre, as a fraction of the frame height: 0 is the top, 1 the bottom."
+                },
+                "width": {
+                  "type": "number",
+                  "description": "Width as a fraction of the frame width.",
+                  "minimum": 0.001
+                },
+                "height": {
+                  "type": "number",
+                  "description": "Height as a fraction of the frame height.",
+                  "minimum": 0.001
+                },
+                "rotation": {
+                  "type": "number",
+                  "description": "Degrees, clockwise."
+                }
+              },
+              "required": [
+                "type",
+                "assetId"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "The shape. Positions and sizes are fractions of the frame (of the clip itself when its masks follow it). Fields left out take their defaults: a centred shape."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name shown in the inspector.",
+          "minLength": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "add",
+            "subtract",
+            "intersect"
+          ],
+          "description": "How it combines with the masks before it: add shows more, subtract hides, intersect keeps what both show."
+        },
+        "invert": {
+          "type": "boolean",
+          "description": "Shows what is outside the shape instead of what is inside."
+        },
+        "feather": {
+          "type": "number",
+          "description": "Softness of the edge, as a percentage of the frame height.",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "opacity": {
+          "type": "number",
+          "description": "0 to 100.",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "clipId",
+        "maskId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "mask_delete",
+    "description": "Removes a mask from a clip.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "description": "Id of the clip."
+        },
+        "maskId": {
+          "type": "string",
+          "description": "Id of the mask."
+        }
+      },
+      "required": [
+        "clipId",
+        "maskId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "asset_list",
+    "description": "Lists the library: the video, audio and image files of the project, with whether each file is there to be read (online).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "asset_add",
+    "description": "Adds files to the library by their path on this machine: video (mp4, mov, mkv, webm, insv), audio and images. 360 files are recognised by their shape. Files that name their camera are assigned to it. A file already in the library is left alone.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Absolute path of a file.",
+            "pattern": "^/"
+          },
+          "description": "The files to add.",
+          "minItems": 1
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "asset_edit",
+    "description": "Changes how a file is read: its name in the library, whether it is flat or 360 (projection), the lenses of a dual-fisheye file, or the camera whose colour correction it shares.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "description": "Id of the asset."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name shown in the library.",
+          "minLength": 1
+        },
+        "projection": {
+          "type": "string",
+          "enum": [
+            "flat",
+            "equirect",
+            "dualfisheye"
+          ],
+          "description": "flat: normal footage. equirect: a stitched 360 picture, twice as wide as tall. dualfisheye: the two raw lenses of a 360 camera."
+        },
+        "lensFov": {
+          "type": "number",
+          "description": "Dual fisheye: field of view of each lens, degrees.",
+          "minimum": 150,
+          "maximum": 240
+        },
+        "lensSwap": {
+          "type": "boolean",
+          "description": "Dual fisheye: swaps which lens looks forward."
+        },
+        "cameraId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Id of the camera it was shot with. null leaves it without one."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "assetId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "asset_delete",
+    "description": "Removes a file from the library, with every clip that showed it and every mask drawn from it. The file on disk is not touched.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "description": "Id of the asset."
+        }
+      },
+      "required": [
+        "assetId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "camera_add",
+    "description": "Creates a camera profile: a colour correction shared by every file shot with that camera, applied before anything else. Assign files to it with asset_edit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the camera.",
+          "minLength": 1
+        },
+        "exposure": {
+          "type": "number",
+          "description": "Exposición (EV).",
+          "minimum": -4,
+          "maximum": 4
+        },
+        "contrast": {
+          "type": "number",
+          "description": "Contraste.",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "saturation": {
+          "type": "number",
+          "description": "Saturación.",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "temperature": {
+          "type": "number",
+          "description": "Temperatura.",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "tint": {
+          "type": "number",
+          "description": "Matiz verde-magenta.",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "lut": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Id of a LUT of the project applied first, such as the log to Rec. 709 table of the maker. null for none."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "camera_edit",
+    "description": "Changes the name or the colour correction of a camera. Every clip of its files changes with it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "cameraId": {
+          "type": "string",
+          "description": "Id of the camera."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the camera.",
+          "minLength": 1
+        },
+        "exposure": {
+          "type": "number",
+          "description": "Exposición (EV).",
+          "minimum": -4,
+          "maximum": 4
+        },
+        "contrast": {
+          "type": "number",
+          "description": "Contraste.",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "saturation": {
+          "type": "number",
+          "description": "Saturación.",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "temperature": {
+          "type": "number",
+          "description": "Temperatura.",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "tint": {
+          "type": "number",
+          "description": "Matiz verde-magenta.",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "lut": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Id of a LUT of the project applied first, such as the log to Rec. 709 table of the maker. null for none."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "cameraId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "camera_delete",
+    "description": "Deletes a camera profile. Its files stay in the library, without a camera.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "cameraId": {
+          "type": "string",
+          "description": "Id of the camera."
+        }
+      },
+      "required": [
+        "cameraId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "lut_add",
+    "description": "Adds a colour table (a .cube file) to the project. It can then be the filter of a clip or of an adjustment layer, or the input table of a camera.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of the .cube file.",
+          "pattern": "^/"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "lut_edit",
+    "description": "Renames a colour table of the project.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "lutId": {
+          "type": "string",
+          "description": "Id of the LUT."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name shown in the app.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "lutId",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "lut_delete",
+    "description": "Removes a colour table from the project and from every clip and camera that used it. The file on disk is not touched.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "lutId": {
+          "type": "string",
+          "description": "Id of the LUT."
+        }
+      },
+      "required": [
+        "lutId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "subtitle_list",
+    "description": "The subtitles of a sequence in time order, with the clip and the track of each.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "subtitle_add",
+    "description": "Adds subtitles to a sequence. Without a track they go to a new subtitle track of their own.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "cues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number",
+                "description": "When it appears, seconds of the timeline.",
+                "minimum": 0
+              },
+              "end": {
+                "type": "number",
+                "description": "When it goes away, seconds of the timeline.",
+                "minimum": 0
+              },
+              "text": {
+                "type": "string",
+                "description": "What it says. A line break splits it in two lines.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "start",
+              "end",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The subtitles to add.",
+          "minItems": 1
+        },
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        },
+        "trackId": {
+          "type": "string",
+          "description": "An existing subtitle track to put them on."
+        }
+      },
+      "required": [
+        "cues"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "subtitle_edit",
+    "description": "Changes what a subtitle says or when it is on screen. How subtitles look is set per track, with track_edit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "description": "Id of the subtitle (its clip)."
+        },
+        "text": {
+          "type": "string",
+          "description": "What it says.",
+          "minLength": 1
+        },
+        "start": {
+          "type": "number",
+          "description": "When it appears, seconds of the timeline.",
+          "minimum": 0
+        },
+        "end": {
+          "type": "number",
+          "description": "When it goes away, seconds of the timeline.",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "clipId"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "subtitle_delete",
+    "description": "Deletes subtitles from the sequence they are on.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Id of a subtitle (its clip)."
+          },
+          "description": "The subtitles to delete.",
+          "minItems": 1
+        }
+      },
+      "required": [
+        "clipIds"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "subtitle_import_srt",
+    "description": "Reads a SubRip file (.srt) into a new subtitle track of a sequence.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of the .srt file.",
+          "pattern": "^/"
+        },
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        },
+        "offset": {
+          "type": "number",
+          "description": "Seconds to shift every subtitle by. Default 0."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "subtitle_export_srt",
+    "description": "Writes the subtitles of a sequence (those of its subtitle tracks that are not muted) to a SubRip file (.srt).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of the .srt file to write.",
+          "pattern": "^/"
+        },
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "Replace the file if there is one already. Default false."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "subtitle_transcribe",
+    "description": "Turns what is said in a sequence into subtitles on a new track, with the Whisper add-on. It runs on this machine and can take a while. It needs a speech model already installed: installing one is a download the user starts from the app (Subtítulos, Transcribir el audio).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sequenceId": {
+          "type": "string",
+          "description": "Id of the sequence. Leave it out for the one open on the timeline."
+        },
+        "model": {
+          "type": "string",
+          "description": "Id of an installed model (tiny, base or small). Leave it out for the most accurate one installed."
+        },
+        "language": {
+          "type": "string",
+          "description": "Two-letter code of the language spoken (es, en, pt…). Leave it out to let the model detect it from the first speech it hears; the answer says which one it used.",
+          "pattern": "^[a-z]{2}$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  }
+]

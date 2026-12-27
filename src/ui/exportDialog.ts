@@ -1,5 +1,6 @@
-import { sequenceDuration } from '../core/project';
+import { showsSubtitles } from '../core/subtitles';
 import { shortDuration } from '../core/time';
+import { sequenceDuration } from '../core/timeline';
 import { exportSequence, suggestedBitrate } from '../export/exporter';
 import { baseName, native, sibling } from '../platform/native';
 import type { AppContext } from './context';
@@ -15,10 +16,11 @@ const megabits = (bits: number) => `${(bits / 1e6).toFixed(bits < 1e7 ? 1 : 0)} 
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e8 ? 1 : 0)} MB`;
 
 export function openExportDialog(app: AppContext): void {
-  const { store, media, engine, projectFile } = app;
+  const { store, media, luts, engine, projectFile } = app;
   const project = store.project;
-  const { width, height, fps } = project.sequence;
-  const duration = sequenceDuration(project);
+  const sequence = store.sequence;
+  const { width, height, fps } = sequence;
+  const duration = sequenceDuration(sequence);
   if (duration <= 0) {
     toast('No hay nada que exportar: la línea de tiempo está vacía.');
     return;
@@ -34,6 +36,8 @@ export function openExportDialog(app: AppContext): void {
   quality.addEventListener('change', updateEstimate);
   updateEstimate();
 
+  const hasSubtitles = showsSubtitles(project, sequence);
+  const burn = h('input', { type: 'checkbox', checked: true });
   const bar = h('progress', { class: 'export-bar', max: 1, value: 0, hidden: true });
   const status = h('p', { class: 'export-status', role: 'status' });
   const startButton = h('button', { class: 'btn btn-accent', type: 'button' }, icon('export'), 'Exportar MP4');
@@ -43,6 +47,7 @@ export function openExportDialog(app: AppContext): void {
   const dialog = h('dialog', { class: 'dialog' },
     h('h2', null, 'Exportar'),
     h('dl', { class: 'facts' },
+      h('dt', null, 'Secuencia'), h('dd', null, sequence.name),
       h('dt', null, 'Tamaño'), h('dd', null, `${width} × ${height}`),
       h('dt', null, 'Fotogramas'), h('dd', null, `${fps} por segundo`),
       h('dt', null, 'Duración'), h('dd', null, shortDuration(duration)),
@@ -50,6 +55,7 @@ export function openExportDialog(app: AppContext): void {
     ),
     h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Calidad'), quality),
     estimate,
+    hasSubtitles && h('label', { class: 'check' }, burn, 'Incrustar los subtítulos en la imagen'),
     offline > 0 && h('p', { class: 'note note-warn' }, `Faltan ${offline} archivo(s): sus clips saldrán en negro.`),
     bar, status,
     h('div', { class: 'dialog-actions' }, cancelButton, startButton),
@@ -61,7 +67,7 @@ export function openExportDialog(app: AppContext): void {
   dialog.addEventListener('cancel', close);
 
   startButton.addEventListener('click', async () => {
-    const fileName = `${projectFile.name}.mp4`;
+    const fileName = project.sequences.length > 1 ? `${projectFile.name} - ${sequence.name}.mp4` : `${projectFile.name}.mp4`;
     const path = await native.saveDialog({
       title: 'Exportar vídeo',
       // Next to the project when it has a file; otherwise wherever the system last saved.
@@ -72,12 +78,16 @@ export function openExportDialog(app: AppContext): void {
     abort = new AbortController();
     startButton.disabled = true;
     quality.disabled = true;
+    burn.disabled = true;
     cancelButton.textContent = 'Cancelar';
     bar.hidden = false;
+    status.classList.remove('is-error');
+    status.textContent = 'Preparando…';
     const startedAt = performance.now();
     try {
-      await exportSequence(project, media, {
+      await exportSequence(project, sequence.id, media, luts, {
         bitrate: bitrate(),
+        subtitles: hasSubtitles && burn.checked,
         path,
         signal: abort.signal,
         onProgress: (fraction) => {
@@ -99,6 +109,7 @@ export function openExportDialog(app: AppContext): void {
       status.classList.add('is-error');
       startButton.disabled = false;
       quality.disabled = false;
+      burn.disabled = false;
     } finally {
       abort = null;
       cancelButton.textContent = 'Cerrar';

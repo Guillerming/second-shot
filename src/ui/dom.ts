@@ -46,6 +46,16 @@ const ICONS = {
   export: path('<path d="M8 10.5v-8M5 5.5l3-3 3 3M2.5 13.5h11"/>'),
   link: path('<path d="M6.8 9.2a2.8 2.8 0 0 0 4 0l2-2a2.8 2.8 0 0 0-4-4l-.8.8M9.2 6.8a2.8 2.8 0 0 0-4 0l-2 2a2.8 2.8 0 0 0 4 4l.8-.8"/>'),
   close: path('<path d="M4 4l8 8M12 4l-8 8"/>'),
+  text: path('<path d="M3.5 4V3h9v1M8 3v10M6 13h4"/>'),
+  image: path('<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><circle cx="6" cy="6.5" r="1.1"/><path d="M2.8 11.5 6.5 8.5l2.5 2 2-1.6 2.2 2"/>'),
+  adjust: path('<circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor"/>'),
+  sequence: path('<rect x="2.5" y="5.5" width="8.5" height="7.5" rx="1"/><path d="M5 5.5V3h8.5v7.5H11"/>'),
+  subtitle: path('<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M4.5 10h3M9 10h2.5M4.5 7.5h1.5M7.5 7.5h4"/>'),
+  mask: path('<rect x="2.5" y="2.5" width="11" height="11" rx="1.2"/><circle cx="8" cy="8" r="3" fill="currentColor"/>'),
+  chevron: path('<path d="M4.5 6.5 8 10l3.5-3.5"/>'),
+  wand: path('<path d="M3 13 10.5 5.5M9.5 4.5l2 2M12 2v2M11 3h2M13.5 7.5v1.6M12.7 8.3h1.6M5.5 2.5v1.6M4.7 3.3h1.6"/>'),
+  mic: path('<rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14"/>'),
+  pencil: path('<path d="M3 13l.6-2.8L10.8 3l2.2 2.2-7.2 7.2zM9.5 4.3l2.2 2.2"/>'),
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -68,6 +78,54 @@ export function toast(message: string, kind: 'info' | 'error' = 'info'): void {
   const item = h('div', { class: `toast toast-${kind}` }, message);
   toastHost.append(item);
   setTimeout(() => item.remove(), kind === 'error' ? 8000 : 3500);
+}
+
+export interface MenuItem {
+  readonly label: string;
+  readonly onSelect: () => void;
+  readonly disabled?: boolean;
+  /** Greyed text at the right: a shortcut or a short remark. */
+  readonly hint?: string;
+}
+
+/** A button that opens a short list of commands under it. `items` is asked every time it opens; null draws a divider. */
+export function menuButton(label: string, iconName: IconName | null, items: () => readonly (MenuItem | null)[], extraClass = ''): HTMLElement {
+  const list = h('div', { class: 'menu', role: 'menu', hidden: true });
+  const button = h('button', { class: `btn btn-quiet btn-small menu-button ${extraClass}`, type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+    iconName && icon(iconName), label, icon('chevron'));
+  const wrap = h('div', { class: 'menu-wrap' }, button, list);
+  const outside = (event: Event) => { if (!wrap.contains(event.target as Node)) close(); };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    close();
+    button.focus();
+  };
+  function close(): void {
+    list.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    window.removeEventListener('pointerdown', outside, true);
+    window.removeEventListener('keydown', onKey, true);
+  }
+  button.addEventListener('click', () => {
+    if (!list.hidden) {
+      close();
+      return;
+    }
+    list.replaceChildren(...items().map((item) => (item
+      ? h('button', { class: 'menu-item', type: 'button', role: 'menuitem', disabled: item.disabled, onclick: () => { close(); item.onSelect(); } },
+        h('span', null, item.label), item.hint && h('span', { class: 'menu-hint' }, item.hint))
+      : h('hr', { class: 'menu-sep' }))));
+    // Fixed to the window so no scrolling panel can clip it.
+    const box = button.getBoundingClientRect();
+    list.style.left = `${box.left}px`;
+    list.style.top = `${box.bottom + 4}px`;
+    list.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    window.addEventListener('pointerdown', outside, true);
+    window.addEventListener('keydown', onKey, true);
+  });
+  return wrap;
 }
 
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));

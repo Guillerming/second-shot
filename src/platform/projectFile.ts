@@ -1,4 +1,4 @@
-import { createProject } from '../core/project';
+import { ProjectFormatError, createProject, normalizeProject } from '../core/project';
 import type { Store } from '../core/store';
 import type { Project } from '../core/types';
 import { baseName, native, withoutExtension, type FileFilter } from './native';
@@ -10,18 +10,20 @@ const UNSAVED_BUTTONS = ['Guardar…', 'Cancelar', 'No guardar'];
 
 export class ProjectFileError extends Error {}
 
-/** Checks the shape of a parsed project file. Throws a readable error when it is not one. */
+/** Reads a project file, converting older versions. Throws a readable error when it is not one. */
 export function parseProject(text: string): Project {
-  let data: Partial<Project>;
+  let data: unknown;
   try {
-    data = JSON.parse(text) as Partial<Project>;
+    data = JSON.parse(text);
   } catch {
     throw new ProjectFileError('El archivo no es un proyecto de Second Shot.');
   }
-  if (data.version !== 1 || !Array.isArray(data.clips) || !Array.isArray(data.tracks) || !Array.isArray(data.assets) || !data.sequence) {
-    throw new ProjectFileError('El archivo no es un proyecto de Second Shot o es de una versión que no conozco.');
+  try {
+    return normalizeProject(data);
+  } catch (error) {
+    if (error instanceof ProjectFormatError) throw new ProjectFileError(error.message);
+    throw error;
   }
-  return data as Project;
 }
 
 /**
@@ -113,8 +115,8 @@ export class ProjectFile {
    */
   private async settle(): Promise<boolean> {
     if (this.path) return this.flush();
-    const { assets, clips } = this.store.project;
-    if (assets.length === 0 && clips.length === 0) return true;
+    const { assets, sequences } = this.store.project;
+    if (assets.length === 0 && sequences.every((s) => s.clips.length === 0)) return true;
     const answer = await native.ask({
       message: 'Este proyecto todavía no está guardado.',
       detail: 'Si no lo guardas ahora, se pierde.',

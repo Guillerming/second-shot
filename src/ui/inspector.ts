@@ -1,192 +1,333 @@
-import { evaluate, isAnimated, keyframeAt, neighborKeyframe, toggleAnimation, toggleKeyframe } from '../core/keyframes';
-import { DEFAULT_PROPS, PROPS, type PropGroup } from '../core/props';
-import { SEQUENCE_PRESETS, findAsset, updateAsset, updateClip } from '../core/project';
-import { PROP_NAMES, type Asset, type Clip, type Lens, type Projection, type PropName } from '../core/types';
+import { SEQUENCE_PRESETS, clipBox, clipKind, clipLabel, findAsset, hasSound, removeLut, takesSpeed, updateAsset, type ClipKind } from '../core/project';
+import { COLOR_GROUPS, DEFAULT_PROPS, DEFAULT_SUBTITLE_STYLE, PROPS, type PropGroup } from '../core/props';
+import { shortDuration, speedLabel } from '../core/time';
+import { MAX_SPEED, MIN_SPEED, findTrack, setClipSpeed, sourceSpan, updateTrack } from '../core/timeline';
+import {
+  BLEND_MODES, PROP_NAMES, type Asset, type BlendMode, type Clip, type Lens, type Projection, type PropName, type TextStyle,
+} from '../core/types';
 import type { AppContext } from './context';
-import { clamp, h, icon, iconButton } from './dom';
+import { clamp, h, icon, iconButton, type IconName } from './dom';
+import { createControls, type Refreshers } from './inspectorControls';
+import { camerasGroup, cameraSection, filterField, masksSection, styleEditor } from './inspectorParts';
+import { createPropRow } from './inspectorProp';
+import { openMatchDialog } from './matchDialog';
+import { histogramView, levelsControl } from './scopes';
 
-const GROUP_TITLE: Record<PropGroup, string> = { view: 'Encuadre 360', transform: 'Transformación', color: 'Color' };
+const GROUP_TITLE: Record<PropGroup, string> = {
+  view: 'Encuadre 360', transform: 'Transformación', light: 'Luz', levels: 'Niveles', color: 'Color', tone: 'Coloración y filtro',
+};
 const VIEW_ONLY: readonly PropName[] = ['yaw', 'pitch', 'roll', 'fov'];
-const FLAT_ONLY: readonly PropName[] = ['x', 'y', 'scale', 'rotation'];
+const BOX_ONLY: readonly PropName[] = ['x', 'y', 'scale', 'rotation'];
 const TINY_PLANET = { yaw: 0, pitch: -90, roll: 0, fov: 300 } as const;
+const KIND_ICON: Record<ClipKind, IconName> = {
+  video: 'film', sphere: 'sphere', image: 'image', audio: 'music', title: 'text', subtitle: 'subtitle',
+  adjustment: 'adjust', sequence: 'sequence', missing: 'link',
+};
+const BLEND_LABEL: Record<BlendMode, string> = {
+  normal: 'Normal', multiply: 'Multiplicar', screen: 'Trama', overlay: 'Superponer', softlight: 'Luz suave',
+  add: 'Sumar', darken: 'Oscurecer', lighten: 'Aclarar', difference: 'Diferencia',
+};
+const PROJECTIONS: readonly (readonly [Projection, string])[] = [
+  ['flat', 'Plano'], ['equirect', '360 ya cosido (equirrectangular)'], ['dualfisheye', '360 de dos lentes (ojo de pez)'],
+];
+const LENSES: readonly (readonly [Lens, string])[] = [['rect', 'Normal'], ['stereo', 'Gran angular']];
+const SPEED_PRESETS = [0.25, 0.5, 1, 2, 4, 8] as const;
+/** How often the histograms are measured again, in milliseconds. */
+const SCOPE_INTERVAL = 120;
+
+type Section = HTMLElement | null;
+type TabId = 'text' | 'clip' | 'masks' | 'color' | 'sound' | 'sequence';
+
+/** A page of the inspector. Only the one in front is built. */
+interface Tab {
+  readonly id: TabId;
+  readonly label: string;
+  readonly build: () => Section[];
+}
+
+/** Which properties a kind of clip has, besides opacity. */
+function propsFor(kind: ClipKind): PropName[] {
+  if (kind === 'audio' || kind === 'missing') return [];
+  const color = PROP_NAMES.filter((p) => COLOR_GROUPS.includes(PROPS[p].group));
+  if (kind === 'adjustment') return ['opacity', ...color];
+  const placement = kind === 'sphere' ? VIEW_ONLY : BOX_ONLY;
+  return [...placement, 'opacity', ...color];
+}
 
 export function createInspector(app: AppContext): HTMLElement {
   const { store, engine, actions } = app;
-  const body = h('div', { class: 'inspector-body' });
+  const title = h('div', { class: 'inspector-title' });
+  const tabBar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Apartados del inspector' });
+  const body = h('div', { class: 'inspector-body', role: 'tabpanel' });
   const root = h('section', { class: 'panel inspector', 'aria-label': 'Inspector' },
-    h('header', { class: 'panel-head' }, h('h2', null, 'Inspector')), body);
+    h('header', { class: 'panel-head' }, h('h2', null, 'Inspector')), title, tabBar, body);
 
   let structure = '';
-  let refreshers: (() => void)[] = [];
-
-  const numberInput = (value: number, attrs: Record<string, unknown>, onChange: (value: number) => void) =>
-    h('input', { class: 'num', type: 'number', value: String(value), ...attrs, onchange: (e: Event) => {
-      const next = Number((e.target as HTMLInputElement).value);
-      if (Number.isFinite(next)) onChange(next);
-    } });
-
-  const field = (label: string, control: HTMLElement) => h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), control);
-
-  /** One animatable property: stopwatch, draggable label, number, keyframe navigation. */
-  function propRow(clipId: string, prop: PropName): HTMLElement {
-    const meta = PROPS[prop];
-    const current = () => actions.selectedClip();
-    const change = (update: (clip: Clip) => Clip) => store.commit((p) => updateClip(p, clipId, update));
-    const jump = (direction: -1 | 1) => {
-      const clip = current();
-      const time = clip && neighborKeyframe(clip, prop, actions.clipTime(clip), direction);
-      if (clip && time !== null && time !== undefined) engine.seek(clip.start + (time - clip.in));
-    };
-
-    const input = numberInput(0, { min: meta.min, max: meta.max, step: meta.step, 'aria-label': meta.label }, (value) => {
-      store.begin();
-      actions.setProp(clipId, prop, value);
-    });
-    const stopwatch = iconButton('clock', `Animar ${meta.label.toLowerCase()}`, () => change((c) => toggleAnimation(c, prop, actions.clipTime(c))), 'prop-anim');
-    const diamond = iconButton('diamond', 'Añadir o quitar keyframe aquí', () => change((c) => toggleKeyframe(c, prop, actions.clipTime(c))), 'prop-key');
-    const nav = h('span', { class: 'prop-nav' },
-      iconButton('prev', 'Keyframe anterior', () => jump(-1)), diamond, iconButton('next', 'Keyframe siguiente', () => jump(1)));
-
-    const label = h('span', { class: 'prop-label', title: 'Arrastra para cambiar el valor' }, meta.label);
-    label.addEventListener('pointerdown', (event) => {
-      const clip = current();
-      if (!clip) return;
-      label.setPointerCapture(event.pointerId);
-      store.begin();
-      const startX = event.clientX;
-      const startValue = evaluate(clip, prop, actions.clipTime(clip));
-      const move = (e: PointerEvent) => {
-        const raw = startValue + (e.clientX - startX) * meta.step * (e.shiftKey ? 10 : 1);
-        actions.setProp(clipId, prop, Math.round(raw / meta.step) * meta.step);
-      };
-      label.addEventListener('pointermove', move);
-      label.addEventListener('pointerup', () => label.removeEventListener('pointermove', move), { once: true });
-    });
-
-    refreshers.push(() => {
-      const clip = current();
-      if (!clip) return;
-      const time = actions.clipTime(clip);
-      const animated = isAnimated(clip, prop);
-      if (document.activeElement !== input) input.value = String(Math.round(evaluate(clip, prop, time) * 100) / 100);
-      stopwatch.classList.toggle('is-on', animated);
-      stopwatch.setAttribute('aria-pressed', String(animated));
-      nav.hidden = !animated;
-      diamond.classList.toggle('is-on', !!keyframeAt(clip, prop, time));
-    });
-    return h('div', { class: 'prop' }, stopwatch, label, input, h('span', { class: 'prop-unit' }, meta.unit), nav);
-  }
+  let refreshers: Refreshers = [];
+  /** Run on a timer while the inspector shows: what has to be measured again even when nothing changed in the project. */
+  let tickers: (() => void)[] = [];
+  let c = createControls(store, refreshers);
+  let propRow = createPropRow(app, refreshers);
+  /** The page the user last asked for. Shown whenever the selection has it. */
+  let wanted: TabId = 'clip';
+  /** The page and the clip the panel was last built for: a rebuild of the same ones keeps its place. */
+  let page = '';
 
   function sourceSection(asset: Asset): HTMLElement {
-    const patch = (change: Partial<Asset>) => store.commit((p) => updateAsset(p, asset.id, change));
-    const projection = h('select', { class: 'select', onchange: () => patch({ projection: projection.value as Projection }) },
-      h('option', { value: 'flat' }, 'Plano'),
-      h('option', { value: 'equirect' }, '360 ya cosido (equirrectangular)'),
-      h('option', { value: 'dualfisheye' }, '360 de dos lentes (ojo de pez)'),
-    );
-    projection.value = asset.projection;
+    const now = () => store.project.assets.find((a) => a.id === asset.id);
+    const patch = (change: Partial<Asset>) => store.mutate((p) => updateAsset(p, asset.id, change));
+    const dual = asset.projection === 'dualfisheye';
     return h('fieldset', { class: 'group' },
       h('legend', null, 'Fuente'),
-      field('Tipo de imagen', projection),
-      asset.projection === 'dualfisheye' && field('Ángulo de cada lente',
-        numberInput(asset.lensFov, { min: 150, max: 240, step: 0.5 }, (v) => patch({ lensFov: clamp(v, 150, 240) }))),
-      asset.projection === 'dualfisheye' && h('label', { class: 'check' },
-        h('input', { type: 'checkbox', checked: asset.lensSwap, onchange: (e: Event) => patch({ lensSwap: (e.target as HTMLInputElement).checked }) }),
-        'Intercambiar lentes'),
-      asset.projection === 'dualfisheye' && h('p', { class: 'note' }, 'Experimental: une las dos lentes sin estabilizar. Ajusta el ángulo hasta que la costura encaje.'),
+      c.field('Tipo de imagen', c.select(() => now()?.projection, (projection) => patch({ projection }),
+        asset.kind === 'image' ? PROJECTIONS.slice(0, 2) : PROJECTIONS)),
+      dual && c.field('Ángulo de cada lente', c.number(() => now()?.lensFov, (lensFov) => patch({ lensFov }), { min: 150, max: 240, step: 0.5 })),
+      dual && c.check(() => now()?.lensSwap, (lensSwap) => patch({ lensSwap }), 'Intercambiar lentes'),
+      dual && h('p', { class: 'note' }, 'Experimental: une las dos lentes sin estabilizar. Ajusta el ángulo hasta que la costura encaje.'),
     );
   }
 
-  function clipPanel(clip: Clip, asset: Asset): HTMLElement[] {
-    const is360 = asset.projection !== 'flat';
-    const change = (update: (clip: Clip) => Clip) => store.commit((p) => updateClip(p, clip.id, update));
-    const shown = PROP_NAMES.filter((p) => !(is360 ? FLAT_ONLY : VIEW_ONLY).includes(p));
-    const sections: HTMLElement[] = [h('div', { class: 'inspector-title' },
-      icon(asset.kind === 'audio' ? 'music' : is360 ? 'sphere' : 'film'), h('span', null, asset.name))];
-
-    if (asset.kind === 'video') {
-      sections.push(sourceSection(asset));
-      for (const group of ['view', 'transform', 'color'] as const) {
-        const props = shown.filter((p) => PROPS[p].group === group);
-        if (props.length === 0) continue;
-        const lens = h('select', { class: 'select', onchange: () => change((c) => ({ ...c, lens: lens.value as Lens })) },
-          h('option', { value: 'rect' }, 'Normal'), h('option', { value: 'stereo' }, 'Gran angular'));
-        lens.value = clip.lens;
-        const reset = () => change((c) => ({
-          ...c,
-          props: { ...c.props, ...Object.fromEntries(props.map((p) => [p, DEFAULT_PROPS[p]])) },
-          keyframes: Object.fromEntries(Object.entries(c.keyframes).filter(([p]) => !props.includes(p as PropName))),
-        }));
-        sections.push(h('fieldset', { class: 'group' },
-          h('legend', null, GROUP_TITLE[group]),
-          group === 'view' && field('Lente', lens),
-          ...props.map((p) => propRow(clip.id, p)),
-          h('div', { class: 'group-actions' },
-            group === 'view' && h('button', { class: 'btn btn-quiet btn-small', type: 'button',
-              onclick: () => change((c) => ({ ...c, lens: 'stereo', keyframes: Object.fromEntries(Object.entries(c.keyframes).filter(([p]) => !(p in TINY_PLANET))), props: { ...c.props, ...TINY_PLANET } })) }, 'Planeta'),
-            h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: reset }, 'Restablecer'),
-          ),
-        ));
-      }
-    }
-
-    const volume = h('input', { type: 'range', min: 0, max: 2, step: 0.01, value: String(clip.volume), 'aria-label': 'Volumen',
-      oninput: () => { volumeText.textContent = `${Math.round(Number(volume.value) * 100)} %`; },
-      onchange: () => change((c) => ({ ...c, volume: Number(volume.value) })) });
-    const volumeText = h('output', { class: 'prop-unit' }, `${Math.round(clip.volume * 100)} %`);
-    const maxFade = clip.duration / 2;
-    sections.push(h('fieldset', { class: 'group' },
-      h('legend', null, asset.hasAudio ? 'Audio y fundidos' : 'Fundidos'),
-      asset.hasAudio && h('div', { class: 'prop' },
-        iconButton(clip.muted ? 'muted' : 'sound', clip.muted ? 'Activar audio' : 'Silenciar', () => change((c) => ({ ...c, muted: !c.muted })), clip.muted ? 'is-on' : ''),
-        h('span', { class: 'prop-label is-static' }, 'Volumen'), volume, volumeText),
-      field('Fundido de entrada (s)', numberInput(clip.fadeIn, { min: 0, max: maxFade, step: 0.1 }, (v) => change((c) => ({ ...c, fadeIn: clamp(v, 0, maxFade) })))),
-      field('Fundido de salida (s)', numberInput(clip.fadeOut, { min: 0, max: maxFade, step: 0.1 }, (v) => change((c) => ({ ...c, fadeOut: clamp(v, 0, maxFade) })))),
-    ));
-    return sections;
+  /** The text of a title or subtitle, and how it looks. A subtitle takes its look from its track. */
+  function textSections(clip: Clip): HTMLElement[] {
+    const source = () => {
+      const now = actions.selectedClip()?.source;
+      return now?.type === 'text' ? now : undefined;
+    };
+    const content = c.text(() => source()?.content, (value) => actions.dragClip(clip.id, (cl) =>
+      (cl.source.type === 'text' ? { ...cl, source: { ...cl.source, content: value } } : cl)), { rows: 3, label: 'Texto' });
+    const track = findTrack(store.sequence, clip.trackId);
+    const ownStyle = clip.source.type === 'text' && clip.source.style !== null;
+    const style = ownStyle
+      ? styleEditor(c, () => source()?.style ?? undefined, (patch) => actions.dragClip(clip.id, (cl) =>
+        (cl.source.type === 'text' && cl.source.style ? { ...cl, source: { ...cl.source, style: { ...cl.source.style, ...patch } } } : cl)))
+      : styleEditor(c, () => findTrack(store.sequence, clip.trackId)?.textStyle ?? DEFAULT_SUBTITLE_STYLE, (patch) =>
+        store.mutate(store.onSequence((s) => updateTrack(s, clip.trackId, { textStyle: { ...(findTrack(s, clip.trackId)?.textStyle ?? DEFAULT_SUBTITLE_STYLE), ...patch } as TextStyle }))));
+    return [
+      h('fieldset', { class: 'group' }, h('legend', null, 'Texto'), content),
+      h('fieldset', { class: 'group' },
+        h('legend', null, ownStyle ? 'Aspecto' : `Aspecto de la pista ${track?.name ?? ''}`),
+        ...style,
+        !ownStyle && h('p', { class: 'note' }, 'Todos los subtítulos de la pista comparten este aspecto.')),
+    ];
   }
 
-  function sequencePanel(): HTMLElement[] {
-    const { sequence, name } = store.project;
-    const set = (patch: Partial<typeof sequence>) => store.commit((p) => ({ ...p, sequence: { ...p.sequence, ...patch } }));
+  function propGroup(clip: Clip, group: PropGroup, props: readonly PropName[], kind: ClipKind): HTMLElement | null {
+    if (props.length === 0) return null;
+    const change = (update: (clip: Clip) => Clip) => actions.changeClip(clip.id, update);
+    const reset = () => change((cl) => ({
+      ...cl,
+      ...(group === 'tone' ? { filter: null } : {}),
+      props: { ...cl.props, ...Object.fromEntries(props.map((p) => [p, DEFAULT_PROPS[p]])) },
+      keyframes: Object.fromEntries(Object.entries(cl.keyframes).filter(([p]) => !props.includes(p as PropName))),
+    }));
+    const rows = props
+      // The strength of the filter only matters once there is one.
+      .filter((p) => p !== 'filterAmount' || clip.filter !== null)
+      .map((p) => propRow(clip.id, p, p === 'opacity' && kind === 'adjustment' ? 'Intensidad' : undefined));
+    const showsPicture = kind !== 'adjustment';
+    const levels = group === 'levels' ? levelsControl(app, clip.id, refreshers) : null;
+    if (levels) tickers.push(() => levels.view.update());
+    return h('fieldset', { class: 'group' },
+      h('legend', null, group === 'transform' && kind === 'adjustment' ? 'Ajuste' : GROUP_TITLE[group]),
+      levels?.element,
+      group === 'view' && c.field('Lente', c.select(() => actions.selectedClip()?.lens, (lens) => actions.dragClip(clip.id, (cl) => ({ ...cl, lens })), LENSES)),
+      ...rows,
+      group === 'transform' && showsPicture && c.field('Fusión', c.select(() => actions.selectedClip()?.blend,
+        (blend) => actions.dragClip(clip.id, (cl) => ({ ...cl, blend })), BLEND_MODES.map((mode) => [mode, BLEND_LABEL[mode]] as const))),
+      group === 'tone' && filterField(app, c, clip),
+      h('div', { class: 'group-actions' },
+        group === 'view' && h('button', { class: 'btn btn-quiet btn-small', type: 'button',
+          onclick: () => change((cl) => ({ ...cl, lens: 'stereo', keyframes: Object.fromEntries(Object.entries(cl.keyframes).filter(([p]) => !(p in TINY_PLANET))), props: { ...cl.props, ...TINY_PLANET } })) }, 'Planeta'),
+        h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: reset }, 'Restablecer'),
+      ),
+    );
+  }
+
+  /** How long a clip lasts and how fast it runs, and how it comes in and goes out. */
+  function timeSection(clip: Clip, kind: ClipKind): HTMLElement {
+    const now = () => actions.selectedClip();
+    const speeds = takesSpeed(store.project, clip);
+    const setSpeed = (speed: number) => store.onSequence((s) => setClipSpeed(s, clip.id, speed));
+    // A fade takes at most half of the clip, however long the clip is by then.
+    const fade = (key: 'fadeIn' | 'fadeOut') => c.number(() => now()?.[key],
+      (value) => actions.dragClip(clip.id, (cl) => ({ ...cl, [key]: clamp(value, 0, cl.duration / 2) })), { min: 0, max: Number.MAX_SAFE_INTEGER, step: 0.1 });
+    const presets = SPEED_PRESETS.map((speed) => {
+      const button = h('button', { class: 'btn btn-quiet btn-small speed-preset', type: 'button', onclick: () => store.commit(setSpeed(speed)) }, speedLabel(speed));
+      refreshers.push(() => button.setAttribute('aria-pressed', String(now()?.speed === speed)));
+      return button;
+    });
+    const lasts = h('p', { class: 'note' });
+    refreshers.push(() => {
+      const cl = now();
+      if (!cl) return;
+      lasts.textContent = cl.speed === 1
+        ? `Dura ${shortDuration(cl.duration)}.`
+        : `Dura ${shortDuration(cl.duration)} y recorre ${shortDuration(sourceSpan(cl))} del original.`;
+    });
+    return h('fieldset', { class: 'group' },
+      h('legend', null, 'Tiempo'),
+      speeds && c.field('Velocidad (%)', c.number(() => { const cl = now(); return cl ? cl.speed * 100 : undefined; },
+        (percent) => store.mutate(setSpeed(percent / 100)), { min: MIN_SPEED * 100, max: MAX_SPEED * 100, step: 5, label: 'Velocidad' })),
+      speeds && h('div', { class: 'speed-presets', role: 'group', 'aria-label': 'Velocidades habituales' }, ...presets),
+      lasts,
+      speeds && hasSound(store.project, clip) && h('p', { class: 'note' }, 'El sonido va a la misma velocidad que la imagen: más rápido suena más agudo y más lento, más grave.'),
+      c.field('Fundido de entrada (s)', fade('fadeIn')),
+      c.field('Fundido de salida (s)', fade('fadeOut')),
+      kind === 'sequence' && clip.source.type === 'sequence' && h('div', { class: 'group-actions' },
+        h('button', { class: 'btn btn-small', type: 'button', onclick: () => clip.source.type === 'sequence' && actions.openSequence(clip.source.sequenceId) },
+          icon('sequence'), 'Abrir la secuencia')),
+    );
+  }
+
+  function soundSection(clip: Clip): HTMLElement {
+    const change = (update: (clip: Clip) => Clip) => actions.changeClip(clip.id, update);
+    const volume = h('input', { class: 'slider is-changed', type: 'range', min: 0, max: 2, step: 0.01, value: String(clip.volume), 'aria-label': 'Volumen',
+      oninput: () => { volumeText.textContent = `${Math.round(Number(volume.value) * 100)} %`; fill(); },
+      onchange: () => change((cl) => ({ ...cl, volume: Number(volume.value) })) });
+    const fill = () => volume.style.setProperty('--to', `${Number(volume.value) * 50}%`);
+    const volumeText = h('output', { class: 'prop-unit' }, `${Math.round(clip.volume * 100)} %`);
+    fill();
+    return h('fieldset', { class: 'group' },
+      h('legend', null, 'Sonido'),
+      h('div', { class: 'prop prop-plain' },
+        iconButton(clip.muted ? 'muted' : 'sound', clip.muted ? 'Activar audio' : 'Silenciar', () => change((cl) => ({ ...cl, muted: !cl.muted })), clip.muted ? 'is-on' : ''),
+        h('span', { class: 'prop-label is-static' }, 'Volumen'), volumeText, volume),
+      h('p', { class: 'note' }, 'Los fundidos de entrada y salida están en la pestaña Clip: afectan a la imagen y al sonido.'),
+    );
+  }
+
+  /** The histogram of the picture as it leaves the monitor, with everything applied. */
+  function resultScope(): HTMLElement {
+    const view = histogramView(() => engine.probe(), 'Histograma de la imagen final', 'Sin imagen que medir.');
+    tickers.push(() => view.update());
+    return h('fieldset', { class: 'group group-pinned' }, h('legend', null, 'Imagen final'), view.element);
+  }
+
+  function clipTabs(clip: Clip): Tab[] {
+    const project = store.project;
+    const kind = clipKind(project, clip);
+    const asset = clip.source.type === 'asset' ? findAsset(project, clip.source.assetId) : undefined;
+    const props = propsFor(kind);
+    const group = (name: PropGroup) => propGroup(clip, name, props.filter((p) => PROPS[p].group === name), kind);
+    const hasPicture = kind !== 'audio' && kind !== 'missing';
+    const pictureAsset = asset && asset.kind !== 'audio' ? asset : undefined;
+    const tabs: (Tab | false)[] = [
+      clip.source.type === 'text' && { id: 'text', label: 'Texto', build: () => textSections(clip) },
+      { id: 'clip', label: 'Clip', build: () => [pictureAsset ? sourceSection(pictureAsset) : null, group('view'), group('transform'), timeSection(clip, kind)] },
+      hasPicture && { id: 'masks', label: 'Máscaras', build: () => [masksSection(app, c, clip, clipBox(project, store.sequence, clip, clip.props) !== null)] },
+      hasPicture && { id: 'color', label: 'Color', build: () => [
+        resultScope(), group('light'), group('levels'), group('color'), group('tone'),
+        pictureAsset ? cameraSection(app, c, pictureAsset, project) : null,
+      ] },
+      hasSound(project, clip) && { id: 'sound', label: 'Sonido', build: () => [soundSection(clip)] },
+    ];
+    return tabs.filter((tab): tab is Tab => tab !== false);
+  }
+
+  function sequenceTabs(): Tab[] {
+    const { luts } = store.project;
+    const sequence = store.sequence;
+    const now = () => store.sequence;
+    const set = (patch: Partial<Pick<typeof sequence, 'name' | 'width' | 'height' | 'fps'>>) =>
+      store.mutate(store.onSequence((s) => ({ ...s, ...patch })));
     const even = (v: number) => clamp(Math.round(v / 2) * 2, 16, 7680);
     const preset = h('select', { class: 'select', onchange: () => {
       const chosen = SEQUENCE_PRESETS[Number(preset.value)];
-      if (chosen) set({ width: chosen.width, height: chosen.height });
+      if (chosen) actions.changeSequence(sequence.id, { width: chosen.width, height: chosen.height });
     } },
       ...SEQUENCE_PRESETS.map((p, i) => h('option', { value: String(i) }, p.label)), h('option', { value: '-1' }, 'A medida'));
-    preset.value = String(SEQUENCE_PRESETS.findIndex((p) => p.width === sequence.width && p.height === sequence.height));
-    return [
-      h('div', { class: 'inspector-title' }, icon('film'), h('span', null, 'Secuencia')),
+    refreshers.push(() => {
+      preset.value = String(SEQUENCE_PRESETS.findIndex((p) => p.width === now().width && p.height === now().height));
+    });
+    const settings = (): Section[] => [
       h('fieldset', { class: 'group' },
         h('legend', null, 'Proyecto'),
-        field('Nombre', h('input', { class: 'text', type: 'text', value: name,
-          onchange: (e: Event) => store.commit((p) => ({ ...p, name: (e.target as HTMLInputElement).value.trim() || 'Sin título' })) })),
+        c.field('Nombre', c.text(() => store.project.name, (value) => store.mutate((p) => ({ ...p, name: value.trim() || 'Sin título' })))),
       ),
       h('fieldset', { class: 'group' },
-        h('legend', null, 'Formato de salida'),
-        field('Tamaño', preset),
-        field('Ancho (px)', numberInput(sequence.width, { min: 16, max: 7680, step: 2 }, (v) => set({ width: even(v) }))),
-        field('Alto (px)', numberInput(sequence.height, { min: 16, max: 7680, step: 2 }, (v) => set({ height: even(v) }))),
-        field('Fotogramas por segundo', numberInput(sequence.fps, { min: 1, max: 120, step: 1 }, (v) => set({ fps: clamp(v, 1, 120) }))),
+        h('legend', null, 'Secuencia'),
+        c.field('Nombre', c.text(() => now().name, (value) => set({ name: value.trim() || 'Secuencia' }))),
+        c.field('Tamaño', preset),
+        c.field('Ancho (px)', c.number(() => now().width, (v) => set({ width: even(v) }), { min: 16, max: 7680, step: 2 })),
+        c.field('Alto (px)', c.number(() => now().height, (v) => set({ height: even(v) }), { min: 16, max: 7680, step: 2 })),
+        c.field('Fotogramas/s', c.number(() => now().fps, (v) => set({ fps: v }), { min: 1, max: 120, step: 1 })),
       ),
-      h('p', { class: 'note' }, 'Selecciona un clip para reencuadrarlo, animarlo o corregir su color.'),
+      h('p', { class: 'note' }, 'Selecciona un clip para reencuadrarlo, animarlo, enmascararlo o corregir su color.'),
     ];
+    const look = (): Section[] => [
+      resultScope(),
+      camerasGroup(app, c, () => openMatchDialog(app)),
+      luts.length > 0 ? h('fieldset', { class: 'group' },
+        h('legend', null, 'Tablas de color (LUT)'),
+        ...luts.map((lut) => h('div', { class: 'list-row', title: lut.path },
+          h('span', { class: 'list-row-name' }, lut.name),
+          iconButton('trash', `Quitar ${lut.name} del proyecto`, () => store.commit((p) => removeLut(p, lut.id))))),
+      ) : null,
+    ];
+    return [{ id: 'sequence', label: 'Secuencia', build: settings }, { id: 'color', label: 'Color', build: look }];
+  }
+
+  /** Everything that decides which controls exist. Values shown inside them refresh on their own. */
+  function structureOf(clip: Clip | undefined): string {
+    const { project } = store;
+    const shared = [project.cameras.map((cam) => [cam.id, cam.name]), project.luts, project.assets.filter((a) => a.kind === 'image').map((a) => a.id)];
+    if (!clip) return JSON.stringify(['sequence', store.sequence.id, shared, project.assets.map((a) => a.cameraId)]);
+    const asset = clip.source.type === 'asset' ? findAsset(project, clip.source.assetId) : undefined;
+    return JSON.stringify([
+      clip.id, clipKind(project, clip), asset, clip.muted, clip.volume, clip.filter !== null, takesSpeed(project, clip),
+      clip.source.type === 'text' ? clip.source.style === null : clip.source,
+      clip.masks.map((m) => [m.id, m.name, m.shape.type, m.shape.type === 'path' && m.shape.points.length < 3]),
+      store.ui.maskId, shared,
+    ]);
+  }
+
+  function tabButton(tab: Tab, active: boolean): HTMLElement {
+    return h('button', {
+      class: `tab ${active ? 'is-active' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(active), tabindex: active ? 0 : -1,
+      onclick: () => { wanted = tab.id; render(); },
+      onkeydown: (event: KeyboardEvent) => {
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        const tabs = [...tabBar.querySelectorAll<HTMLElement>('.tab')];
+        const next = tabs[tabs.indexOf(event.currentTarget as HTMLElement) + step];
+        if (!step || !next) return;
+        event.preventDefault();
+        next.click();
+        tabBar.querySelector<HTMLElement>('.tab.is-active')?.focus();
+      },
+    }, tab.label);
   }
 
   function render(): void {
     const clip = actions.selectedClip();
-    const asset = clip && findAsset(store.project, clip.assetId);
-    const next = clip && asset
-      ? JSON.stringify([clip.id, asset, clip.lens, clip.muted, clip.volume, clip.fadeIn, clip.fadeOut, clip.duration])
-      : JSON.stringify(['sequence', store.project.sequence, store.project.name]);
+    const next = `${wanted}|${structureOf(clip)}`;
     if (next !== structure) {
       structure = next;
       refreshers = [];
-      body.replaceChildren(...(clip && asset ? clipPanel(clip, asset) : sequencePanel()));
+      tickers = [];
+      c = createControls(store, refreshers);
+      propRow = createPropRow(app, refreshers);
+      const tabs = clip ? clipTabs(clip) : sequenceTabs();
+      const active = tabs.find((tab) => tab.id === wanted) ?? tabs[0];
+      const name = h('span');
+      title.replaceChildren(icon(clip ? KIND_ICON[clipKind(store.project, clip)] : 'sequence'), name);
+      // A title is named after what it says, so the name follows the typing.
+      refreshers.push(() => {
+        const shown = actions.selectedClip();
+        name.textContent = shown ? clipLabel(store.project, shown) : store.sequence.name;
+      });
+      tabBar.replaceChildren(...tabs.map((tab) => tabButton(tab, tab === active)));
+      body.replaceChildren(...active.build().filter((section): section is HTMLElement => section !== null));
+      const samePage = page === `${active.id}|${clip?.id ?? ''}`;
+      page = `${active.id}|${clip?.id ?? ''}`;
+      if (!samePage) body.scrollTop = 0;
+      tickers.forEach((tick) => tick());
     }
     refreshers.forEach((refresh) => refresh());
   }
+
+  setInterval(() => {
+    if (root.isConnected && !document.hidden) tickers.forEach((tick) => tick());
+  }, SCOPE_INTERVAL);
 
   store.subscribe(render);
   engine.onChange(render);

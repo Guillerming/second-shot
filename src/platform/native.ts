@@ -5,9 +5,81 @@ export interface FileFilter {
   readonly extensions: readonly string[];
 }
 
+/** A Whisper model the app can install, as listed in electron/whisper/models.json. */
+export interface WhisperModel {
+  readonly id: string;
+  readonly name: string;
+  readonly note: string;
+  /** Size of the download. */
+  readonly bytes: number;
+  readonly repo: string;
+  readonly revision: string;
+  readonly installed: boolean;
+}
+
+/** A stretch of speech as the model heard it, in seconds from the start of the audio. */
+export interface SpeechSegment {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+export type WhisperProgress =
+  | { readonly kind: 'download' | 'transcribe'; readonly done: number; readonly total: number }
+  | { readonly kind: 'stage'; readonly stage: 'loading' | 'listening' };
+
+/** How a request to the desktop shell ended: with a value, cancelled by the user, or with a message to show. */
+export type NativeOutcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly cancelled?: true; readonly message?: string };
+export type WhisperOutcome<T> = NativeOutcome<T>;
+
+export type UpdateProgress =
+  | { readonly kind: 'download'; readonly done: number; readonly total: number }
+  | { readonly kind: 'stage'; readonly stage: 'unpacking' | 'restarting' };
+
+/** New versions of the app, published as releases on GitHub (see electron/update). */
+export interface UpdatesApi {
+  /**
+   * `auto`: whether the user wants a check each time the app opens. `unattended`: whether this run makes it
+   * (a development run does not). `blocked`: why the app cannot replace itself where it is, or null when it can.
+   */
+  status(): Promise<{ auto: boolean; unattended: boolean; blocked: string | null }>;
+  setAuto(on: boolean): Promise<void>;
+  /** Asks which version is published. `bytes` is the size of the download for this Mac, or null when the release has none. */
+  check(): Promise<NativeOutcome<{ latest: string; newer: boolean; bytes: number | null }>>;
+  /** Downloads the version last seen by `check`, verifies it, swaps it in and restarts the app. */
+  install(): Promise<NativeOutcome<void>>;
+  cancel(): Promise<void>;
+  /** Opens the page of the latest release in the browser. */
+  openReleases(): Promise<void>;
+  onProgress(listener: ((progress: UpdateProgress) => void) | null): void;
+}
+
+export interface WhisperApi {
+  list(): Promise<WhisperModel[]>;
+  install(id: string): Promise<WhisperOutcome<void>>;
+  uninstall(id: string): Promise<WhisperOutcome<void>>;
+  /** A temporary file to write the audio to: 16 kHz, one channel, 32-bit floats. Deleted after transcribing. */
+  scratch(): Promise<string>;
+  /** `language` is a two-letter code, or null to detect it. The answer says which one was used (null for a model that only knows English). */
+  transcribe(request: { id: string; pcmPath: string; language: string | null }): Promise<WhisperOutcome<{ segments: SpeechSegment[]; language: string | null }>>;
+  cancel(): Promise<void>;
+  onProgress(listener: ((progress: WhisperProgress) => void) | null): void;
+}
+
+/** How agents reach the app (see electron/mcp/server.mjs). */
+export interface AgentsApi {
+  info(): Promise<{ enabled: boolean; proxyPath: string }>;
+  onRequest(listener: (id: number, request: unknown) => void): void;
+  respond(id: number, outcome: unknown): void;
+}
+
 /** What the desktop shell (electron/preload.cjs) gives the page: dialogs, disk and window chrome. */
 export interface NativeApi {
   readonly debug: boolean;
+  /** The version of the app that is running, such as `0.1.0`. */
+  readonly version: string;
   /** Where the untitled project is kept so nothing is lost before its first save. */
   readonly recoveryPath: string;
 
@@ -25,6 +97,9 @@ export interface NativeApi {
   setDocument(title: string, path: string | null): void;
   blockSleep(on: boolean): void;
   onCommand(listener: (command: string, payload?: unknown) => void): void;
+  readonly whisper: WhisperApi;
+  readonly updates: UpdatesApi;
+  readonly agents: AgentsApi;
 
   fileSize(path: string): Promise<number | null>;
   read(path: string, start: number, end: number): Promise<Uint8Array>;

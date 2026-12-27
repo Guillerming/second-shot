@@ -24,6 +24,7 @@ function reader(path) {
 
 contextBridge.exposeInMainWorld('native', {
   debug: info.debug,
+  version: info.version,
   recoveryPath: info.recoveryPath,
 
   pathForFile: (file) => webUtils.getPathForFile(file),
@@ -38,6 +39,45 @@ contextBridge.exposeInMainWorld('native', {
   setDocument: (title, path) => ipcRenderer.send('window:document', title, path),
   blockSleep: (on) => ipcRenderer.send('power:block', on),
   onCommand: (listener) => { ipcRenderer.on('command', (_event, command, payload) => listener(command, payload)); },
+
+  agents: {
+    /** Whether agents are let in, and what to tell one so it can connect. */
+    info: () => ipcRenderer.invoke('agents:info'),
+    /** Requests from agents, each with the id to answer it by. Saying so tells the main process the window is ready for them. */
+    onRequest: (listener) => {
+      ipcRenderer.on('agents:request', (_event, id, request) => listener(id, request));
+      ipcRenderer.send('agents:ready');
+    },
+    respond: (id, outcome) => ipcRenderer.send('agents:response', id, outcome),
+  },
+
+  whisper: {
+    list: () => ipcRenderer.invoke('whisper:list'),
+    install: (id) => ipcRenderer.invoke('whisper:install', id),
+    uninstall: (id) => ipcRenderer.invoke('whisper:uninstall', id),
+    scratch: () => ipcRenderer.invoke('whisper:scratch'),
+    transcribe: (request) => ipcRenderer.invoke('whisper:transcribe', request),
+    cancel: () => ipcRenderer.invoke('whisper:cancel'),
+    /** One listener at a time: the dialog that is open. Null stops listening. */
+    onProgress: (listener) => {
+      ipcRenderer.removeAllListeners('whisper:progress');
+      if (listener) ipcRenderer.on('whisper:progress', (_event, payload) => listener(payload));
+    },
+  },
+
+  updates: {
+    status: () => ipcRenderer.invoke('updates:status'),
+    setAuto: (on) => ipcRenderer.invoke('updates:setAuto', on),
+    check: () => ipcRenderer.invoke('updates:check'),
+    install: () => ipcRenderer.invoke('updates:install'),
+    cancel: () => ipcRenderer.invoke('updates:cancel'),
+    openReleases: () => ipcRenderer.invoke('updates:openReleases'),
+    /** One listener at a time: the dialog that is open. Null stops listening. */
+    onProgress: (listener) => {
+      ipcRenderer.removeAllListeners('updates:progress');
+      if (listener) ipcRenderer.on('updates:progress', (_event, payload) => listener(payload));
+    },
+  },
 
   /** Size in bytes, or null when the file is missing or unreadable. */
   fileSize: async (path) => {

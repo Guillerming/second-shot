@@ -1,0 +1,140 @@
+{
+  "host": "https://huggingface.co",
+  "models": [
+    {
+      "id": "tiny",
+      "repo": "onnx-community/whisper-tiny",
+      "name": "Rápido",
+      "note": "Para pruebas y audio muy limpio. Se equivoca bastante.",
+      "revision": "ff4177021cc41f7db950912b73ea4fdf7d01d8e7",
+      "bytes": 66393736,
+      "files": [
+        {
+          "path": "config.json",
+          "size": 2243,
+          "gitSha1": "4497848d6f637bd64ee2105fe92e67721e412c98"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 3772,
+          "gitSha1": "3f732b9ea02e0199280d759824e51b6a150de9f9"
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 339,
+          "gitSha1": "91876762a536a746d268353c5cba57286e76b058"
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 2480466,
+          "gitSha1": "1e95340ff836fad1b5932e800fb7b8c5e6d78a74"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 282683,
+          "gitSha1": "d13b786c04765fb1a06492b53587752cd67665ea"
+        },
+        {
+          "path": "onnx/encoder_model.onnx",
+          "size": 32904992,
+          "sha256": "6642befb640f950d4a8cbbd17834d59e7e75f575b81ccf213e06b050623ab1dd"
+        },
+        {
+          "path": "onnx/decoder_model_merged_quantized.onnx",
+          "size": 30719241,
+          "sha256": "25e807a962b6349356d0ea5d0dfe530b7e5bf0e2a484aeca0359d03143faddd3"
+        }
+      ]
+    },
+    {
+      "id": "base",
+      "repo": "onnx-community/whisper-base",
+      "name": "Equilibrado",
+      "note": "Buen punto de partida: rápido y razonable con voz clara.",
+      "revision": "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c",
+      "bytes": 138930955,
+      "files": [
+        {
+          "path": "config.json",
+          "size": 2243,
+          "gitSha1": "ce7faf5d5e56e82d4800e55f524582a525639ff7"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 3832,
+          "gitSha1": "a57cdbf036979f80bb7ff092a0fee6256a81d329"
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 339,
+          "gitSha1": "91876762a536a746d268353c5cba57286e76b058"
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 2480466,
+          "gitSha1": "1e95340ff836fad1b5932e800fb7b8c5e6d78a74"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 282682,
+          "gitSha1": "25be523be5ac50a7671a77f55acba082459d6314"
+        },
+        {
+          "path": "onnx/encoder_model.onnx",
+          "size": 82468078,
+          "sha256": "a9f3b752833b49e880dec91ee5b6d936112be7c3ea07c221024ba493439f46fe"
+        },
+        {
+          "path": "onnx/decoder_model_merged_quantized.onnx",
+          "size": 53693315,
+          "sha256": "fa3ef9902734ce5ae6f9ef2bdb2ba9a6c4b5785b09f4f420ce036573dc9d090b"
+        }
+      ]
+    },
+    {
+      "id": "small",
+      "repo": "onnx-community/whisper-small",
+      "name": "Preciso",
+      "note": "El que menos corrige después. Varias veces más lento.",
+      "revision": "36050c46d777d46dc4b5f43f6d90574fc38f8732",
+      "bytes": 512346323,
+      "files": [
+        {
+          "path": "config.json",
+          "size": 2227,
+          "gitSha1": "b0447377b1ade057f991a6a0870d2a91de762f7f"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 3893,
+          "gitSha1": "703dc78ee83e87fca3ace72170253cdfe4cd2d13"
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 339,
+          "gitSha1": "91876762a536a746d268353c5cba57286e76b058"
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 2480466,
+          "gitSha1": "1e95340ff836fad1b5932e800fb7b8c5e6d78a74"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 282683,
+          "gitSha1": "d13b786c04765fb1a06492b53587752cd67665ea"
+        },
+        {
+          "path": "onnx/encoder_model.onnx",
+          "size": 352825870,
+          "sha256": "b37cd6625dc36f9178ec7539a1876b9680ea26a910097e092be39dc766320c7b"
+        },
+        {
+          "path": "onnx/decoder_model_merged_quantized.onnx",
+          "size": 156750845,
+          "sha256": "ec07c3cbb64172c39791e26ee870a65ac22b458c36722bfe2776b3dbf741e0c9"
+        }
+      ]
+    }
+  ]
+}

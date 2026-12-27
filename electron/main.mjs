@@ -1,7 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, shell, utilityProcess } from 'electron';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createMcpBridge } from './mcp/server.mjs';
+import { registerUpdates } from './update/index.mjs';
+import { registerWhisper } from './whisper/index.mjs';
 
 const appRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const devUrl = process.env.SECOND_SHOT_DEV_URL;
@@ -57,7 +60,13 @@ function createWindow() {
     if (url !== window?.webContents.getURL()) event.preventDefault();
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.on('closed', () => { window = null; });
+  window.on('closed', () => {
+    window = null;
+    dropAgentRequests();
+  });
+  // A page that is loading (again) has lost whatever requests it was working on.
+  window.webContents.on('did-start-loading', dropAgentRequests);
+  window.webContents.on('render-process-gone', dropAgentRequests);
   if (devUrl) void window.loadURL(devUrl);
   else void window.loadFile(path.join(appRoot, 'dist', 'index.html'));
 }
@@ -67,7 +76,21 @@ const item = (label, command, accelerator) => ({ id: command, label, accelerator
 
 function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: 'appMenu' },
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about', label: 'Acerca de Second Shot' },
+        item('Buscar actualizaciones…', 'updates'),
+        { type: 'separator' },
+        { role: 'services', label: 'Servicios' },
+        { type: 'separator' },
+        { role: 'hide', label: 'Ocultar Second Shot' },
+        { role: 'hideOthers', label: 'Ocultar otros' },
+        { role: 'unhide', label: 'Mostrar todo' },
+        { type: 'separator' },
+        { role: 'quit', label: 'Salir de Second Shot' },
+      ],
+    },
     {
       label: 'Archivo',
       submenu: [
@@ -79,6 +102,15 @@ function buildMenu() {
         { type: 'separator' },
         item('Importar medios…', 'import', 'CmdOrCtrl+I'),
         item('Exportar…', 'export', 'CmdOrCtrl+E'),
+        { type: 'separator' },
+        item('Conectar un agente (MCP)…', 'agents'),
+        {
+          id: 'agentsEnabled',
+          type: 'checkbox',
+          label: 'Permitir el control por agentes',
+          checked: agentsEnabled(),
+          click: (menuItem) => void setAgentsEnabled(menuItem.checked),
+        },
       ],
     },
     {
@@ -105,6 +137,51 @@ function buildMenu() {
   ]));
 }
 
+// ---------- Agents (MCP) ----------
+/** Requests handed to the window and not answered yet. */
+const agentRequests = new Map();
+let nextAgentRequest = 1;
+/** Whether the page has said it is listening. */
+let windowListens = false;
+
+function dropAgentRequests() {
+  windowListens = false;
+  for (const resolve of agentRequests.values()) resolve({ ok: false, error: 'Second Shot was closed or reloaded before it answered.' });
+  agentRequests.clear();
+}
+
+function askWindow(request) {
+  if (!window || !windowListens) return Promise.resolve({ ok: false, error: 'Second Shot is still starting. Try again in a moment.' });
+  return new Promise((resolve) => {
+    const id = nextAgentRequest++;
+    agentRequests.set(id, resolve);
+    window.webContents.send('agents:request', id, request);
+  });
+}
+
+const mcp = createMcpBridge({ userData: app.getPath('userData'), version: app.getVersion(), forward: askWindow });
+// On unless the user turned it off: only programs of this user on this machine can get in.
+const agentsEnabled = () => readState().agents !== false;
+const proxyPath = () => (app.isPackaged
+  ? path.join(process.resourcesPath, 'mcp', 'second-shot-mcp.mjs')
+  : path.join(appRoot, 'bin', 'second-shot-mcp.mjs'));
+
+async function setAgentsEnabled(on) {
+  writeState({ agents: on });
+  try {
+    await (on ? mcp.start() : mcp.stop());
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+ipcMain.on('agents:ready', () => { windowListens = true; });
+ipcMain.on('agents:response', (_event, id, outcome) => {
+  agentRequests.get(id)?.(outcome);
+  agentRequests.delete(id);
+});
+ipcMain.handle('agents:info', () => ({ enabled: mcp.running, proxyPath: proxyPath() }));
+
 function listSamples() {
   const folder = path.join(appRoot, 'public', 'samples');
   const manifest = path.join(folder, 'manifest.json');
@@ -116,6 +193,7 @@ function listSamples() {
 ipcMain.on('app:info', (event) => {
   event.returnValue = {
     debug,
+    version: app.getVersion(),
     recoveryPath: path.join(app.getPath('userData'), `autosave.${PROJECT_EXTENSION}`),
   };
 });
@@ -165,13 +243,27 @@ ipcMain.on('power:block', (_event, on) => {
   }
 });
 
+registerWhisper({ app, ipcMain, utilityProcess, debug, send: (channel, payload) => window?.webContents.send(channel, payload) });
+registerUpdates({ app, ipcMain, shell, debug, readState, writeState, send: (channel, payload) => window?.webContents.send(channel, payload) });
+
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
   if (window) send('openPath', filePath);
   else pendingProject = filePath;
 });
 app.on('window-all-closed', () => app.quit());
-app.whenReady().then(() => {
+// The file that tells agents how to get in goes away with the app.
+let leaving = false;
+app.on('will-quit', (event) => {
+  if (leaving || !mcp.running) return;
+  event.preventDefault();
+  leaving = true;
+  void mcp.stop().finally(() => app.quit());
+});
+app.whenReady().then(async () => {
+  // The system's «Acerca de» window: a development run would otherwise show Electron's own version.
+  app.setAboutPanelOptions({ applicationName: 'Second Shot', applicationVersion: app.getVersion(), version: '', copyright: 'Guillerming' });
   buildMenu();
+  if (agentsEnabled()) await mcp.start().catch((error) => console.error(error));
   createWindow();
 });

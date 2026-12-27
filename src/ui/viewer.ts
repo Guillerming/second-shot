@@ -1,11 +1,24 @@
 import { evaluate } from '../core/keyframes';
 import { PROPS } from '../core/props';
-import { findAsset, sequenceDuration } from '../core/project';
+import { clipKind, type ClipKind } from '../core/project';
 import { timecode } from '../core/time';
+import { sequenceDuration } from '../core/timeline';
+import type { Clip } from '../core/types';
 import type { AppContext } from './context';
 import { h, icon, iconButton } from './dom';
+import { createMaskOverlay } from './maskOverlay';
 
 const WHEEL_GESTURE_MS = 400;
+/** How the monitor lets a clip be handled: looked around in, moved over the frame, or not at all. */
+type Handling = 'look' | 'move' | null;
+const HANDLING: Partial<Record<ClipKind, Handling>> = {
+  sphere: 'look', video: 'move', image: 'move', title: 'move', subtitle: 'move', sequence: 'move',
+};
+const HINTS: Record<'look' | 'move', string> = {
+  look: 'Arrastra para mirar alrededor · rueda para el zoom · Alt + arrastrar para nivelar',
+  move: 'Arrastra para mover · rueda para escalar',
+};
+const MASK_HINT = 'Máscara: arrastra la forma o sus puntos · en un trazado, clic fuera añade un punto, doble clic lo curva y Alt + clic lo quita · Esc para terminar';
 
 /** The canvas the engine draws on. Created first because the engine needs it. */
 export function createViewerCanvas(): HTMLCanvasElement {
@@ -15,7 +28,15 @@ export function createViewerCanvas(): HTMLCanvasElement {
 export function createViewer(app: AppContext, canvas: HTMLCanvasElement): HTMLElement {
   const { store, engine, actions } = app;
   const hint = h('div', { class: 'viewer-hint' });
+  const overlay = createMaskOverlay(app, canvas);
   const stage = h('div', { class: 'viewer-stage' }, canvas, hint);
+  stage.append(overlay.element);
+  /** The clip the monitor acts on and how, or nothing. */
+  const handled = (): { clip: Clip; handling: 'look' | 'move' } | null => {
+    const clip = actions.clipInViewer();
+    const handling = clip && HANDLING[clipKind(store.project, clip)];
+    return clip && handling ? { clip, handling } : null;
+  };
   const time = h('output', { class: 'timecode timecode-now' });
   const total = h('output', { class: 'timecode timecode-total' });
   const playButton = iconButton('play', 'Reproducir o pausar (Espacio)', () => engine.toggle(), 'transport-play');
@@ -28,7 +49,7 @@ export function createViewer(app: AppContext, canvas: HTMLCanvasElement): HTMLEl
         iconButton('prev', 'Fotograma anterior (←)', () => engine.step(-1)),
         playButton,
         iconButton('next', 'Fotograma siguiente (→)', () => engine.step(1)),
-        iconButton('end', 'Ir al final (Fin)', () => engine.seek(sequenceDuration(store.project))),
+        iconButton('end', 'Ir al final (Fin)', () => engine.seek(sequenceDuration(store.sequence))),
       ),
       total,
     ),
@@ -36,7 +57,7 @@ export function createViewer(app: AppContext, canvas: HTMLCanvasElement): HTMLEl
 
   /** Fits the canvas inside the stage at the sequence's aspect ratio. */
   function layout(): void {
-    const { width, height } = store.project.sequence;
+    const { width, height } = store.sequence;
     const box = stage.getBoundingClientRect();
     const scale = Math.min((box.width - 32) / width, (box.height - 32) / height);
     if (!(scale > 0)) return;
@@ -55,31 +76,30 @@ export function createViewer(app: AppContext, canvas: HTMLCanvasElement): HTMLEl
 
   let shownPlaying = false;
   function refresh(): void {
-    const { fps } = store.project.sequence;
-    time.textContent = timecode(engine.time, fps);
-    total.textContent = timecode(sequenceDuration(store.project), fps);
+    const sequence = store.sequence;
+    time.textContent = timecode(engine.time, sequence.fps);
+    total.textContent = timecode(sequenceDuration(sequence), sequence.fps);
     if (shownPlaying !== engine.playing) {
       shownPlaying = engine.playing;
       playButton.replaceChildren(icon(engine.playing ? 'pause' : 'play'));
     }
-    const clip = actions.clipInViewer();
-    const asset = clip && findAsset(store.project, clip.assetId);
-    canvas.classList.toggle('is-grabbable', !!clip);
-    hint.textContent = store.project.clips.length === 0
-      ? 'Añade un clip a la línea de tiempo para empezar'
-      : !asset ? ''
-      : asset.projection === 'flat' ? 'Arrastra para mover · rueda para escalar'
-      : 'Arrastra para mirar alrededor · rueda para el zoom · Alt + arrastrar para nivelar';
-    hint.classList.toggle('is-idle', store.project.clips.length === 0);
+    const target = handled();
+    const empty = sequence.clips.length === 0;
+    canvas.classList.toggle('is-grabbable', !!target);
+    hint.textContent = empty ? 'Añade un clip a la línea de tiempo para empezar'
+      : store.ui.maskId ? MASK_HINT
+      : target ? HINTS[target.handling] : '';
+    hint.classList.toggle('is-idle', empty);
+    overlay.render();
   }
 
   canvas.addEventListener('pointerdown', (event) => {
-    const clip = actions.clipInViewer();
-    const asset = clip && findAsset(store.project, clip.assetId);
-    if (!clip || !asset || event.button !== 0) return;
+    const target = handled();
+    if (!target || event.button !== 0) return;
+    const { clip, handling } = target;
     canvas.setPointerCapture(event.pointerId);
     canvas.classList.add('is-grabbing');
-    if (!store.ui.selection.includes(clip.id)) store.setUi({ selection: [clip.id] });
+    if (!store.ui.selection.includes(clip.id)) store.setUi({ selection: [clip.id], maskId: null });
     store.begin();
 
     const at = actions.clipTime(clip);
@@ -91,7 +111,7 @@ export function createViewer(app: AppContext, canvas: HTMLCanvasElement): HTMLEl
     const move = (e: PointerEvent) => {
       const dx = e.clientX - from.x;
       const dy = e.clientY - from.y;
-      if (asset.projection === 'flat') {
+      if (handling === 'move') {
         actions.setProp(clip.id, 'x', start.x + (dx / box.width) * 100);
         actions.setProp(clip.id, 'y', start.y + (dy / box.height) * 100);
       } else if (e.altKey) {
@@ -114,14 +134,14 @@ export function createViewer(app: AppContext, canvas: HTMLCanvasElement): HTMLEl
 
   let lastWheel = 0;
   canvas.addEventListener('wheel', (event) => {
-    const clip = actions.clipInViewer();
-    const asset = clip && findAsset(store.project, clip.assetId);
-    if (!clip || !asset) return;
+    const target = handled();
+    if (!target) return;
+    const { clip, handling } = target;
     event.preventDefault();
     if (event.timeStamp - lastWheel > WHEEL_GESTURE_MS) store.begin();
     lastWheel = event.timeStamp;
-    const prop = asset.projection === 'flat' ? 'scale' : 'fov';
-    const direction = asset.projection === 'flat' ? -1 : 1;
+    const prop = handling === 'move' ? 'scale' : 'fov';
+    const direction = handling === 'move' ? -1 : 1;
     const current = evaluate(clip, prop, actions.clipTime(clip));
     const next = current * Math.exp(direction * event.deltaY * 0.0015);
     actions.setProp(clip.id, prop, Math.round(next / PROPS[prop].step) * PROPS[prop].step);

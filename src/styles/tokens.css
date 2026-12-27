@@ -21,6 +21,11 @@
   --clip-360: oklch(56% 0.1 205);
   --clip-flat: oklch(52% 0.12 290);
   --clip-audio: oklch(56% 0.11 155);
+  --clip-image: oklch(52% 0.12 325);
+  --clip-title: oklch(58% 0.14 10);
+  --clip-subtitle: oklch(60% 0.1 95);
+  --clip-adjustment: oklch(44% 0.015 60);
+  --clip-sequence: oklch(52% 0.12 250);
 
   --font-ui: 'IBM Plex Sans Variable', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -38,6 +43,7 @@
   --radius-sm: 3px;
   --radius-md: 6px;
   --track-height: 56px;
+  --track-height-slim: 34px;
   --header-width: 104px;
   --ruler-height: 26px;
 

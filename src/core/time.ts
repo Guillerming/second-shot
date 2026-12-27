@@ -32,3 +32,8 @@ export function snapTo(value: number, candidates: readonly number[], tolerance: 
   }
   return best;
 }
+
+/** A speed as people say it: 2×, 0,5×, 1,25×. */
+export function speedLabel(speed: number): string {
+  return `${String(Math.round(speed * 100) / 100).replace('.', ',')}×`;
+}

@@ -1,25 +1,25 @@
 import { describe, expect, test } from 'vitest';
 import { evaluate, neighborKeyframe, setValue, toggleAnimation, toggleKeyframe } from './keyframes';
-import {
-  clipEnd, createProject, fadeFactor, findClip, findFreeStart, insertClip, moveClip, removeClips,
-  sequenceDuration, splitAt, splitClip, trimClip,
-} from './project';
 import { Store } from './store';
 import { snapTo, timecode } from './time';
-import type { Asset, Project } from './types';
+import {
+  clipEnd, fadeFactor, findClip, findFreeStart, insertClip, moveClip, removeClips,
+  sequenceDuration, setClipSpeed, sourceTime, splitAt, splitClip, timelineTime, trimClip,
+} from './timeline';
+import { createSequence } from './project';
+import type { Sequence } from './types';
 
-const asset = (duration = 10, kind: Asset['kind'] = 'video'): Asset => ({
-  id: `a${duration}${kind}`, name: 'clip.mp4', path: '/media/clip.mp4', kind, duration, width: 1920, height: 1080, rotation: 0, fps: 30,
-  hasAudio: true, videoTracks: kind === 'video' ? 1 : 0, codec: 'avc', projection: 'flat', lensFov: 200, lensSwap: false,
-});
+const ASSET_SECONDS = 10;
+const media = { type: 'asset', assetId: 'a1' } as const;
 
-function projectWith(...starts: number[]): { project: Project; ids: string[]; track: string } {
-  let project = createProject();
+/** A sequence with one 10 second clip on its lower video track at each of the given times. */
+function projectWith(...starts: number[]): { project: Sequence; ids: string[]; track: string } {
+  let project = createSequence('Prueba');
   const track = project.tracks[1].id;
   const ids: string[] = [];
   for (const start of starts) {
-    const result = insertClip({ ...project, assets: [asset()] }, asset(), track, start);
-    project = result.project;
+    const result = insertClip(project, media, track, start, ASSET_SECONDS);
+    project = result.sequence;
     ids.push(result.clip.id);
   }
   return { project, ids, track };
@@ -71,7 +71,7 @@ describe('timeline', () => {
 
   test('trimming the start cannot go before the source begins', () => {
     const { project, ids } = projectWith(5);
-    const trimmed = trimClip(trimClip(project, ids[0], 'start', 8), ids[0], 'start', 0);
+    const trimmed = trimClip(trimClip(project, ids[0], 'start', 8, ASSET_SECONDS), ids[0], 'start', 0, ASSET_SECONDS);
     expect(findClip(trimmed, ids[0])).toMatchObject({ start: 5, in: 0, duration: 10 });
   });
 
@@ -79,7 +79,14 @@ describe('timeline', () => {
     const { project, ids } = projectWith(0, 10);
     const shorter = trimClip(project, ids[0], 'end', 4);
     expect(clipEnd(findClip(shorter, ids[0])!)).toBe(4);
-    expect(clipEnd(findClip(trimClip(shorter, ids[0], 'end', 50), ids[0])!)).toBe(10);
+    expect(clipEnd(findClip(trimClip(shorter, ids[0], 'end', 50, ASSET_SECONDS), ids[0])!)).toBe(10);
+  });
+
+  test('a still or a title can be stretched both ways, with no source to run out of', () => {
+    const { project, track } = projectWith();
+    const { sequence, clip } = insertClip(project, { type: 'adjustment' }, track, 10, 5);
+    const longer = trimClip(trimClip(sequence, clip.id, 'start', 2), clip.id, 'end', 60);
+    expect(findClip(longer, clip.id)).toMatchObject({ start: 2, in: 0, duration: 58 });
   });
 
   test('ripple delete closes the gap on the same track only', () => {
@@ -95,6 +102,50 @@ describe('timeline', () => {
     expect(fadeFactor(clip, 1)).toBe(0.5);
     expect(fadeFactor(clip, 5)).toBe(1);
     expect(fadeFactor(clip, 9.5)).toBe(0.5);
+  });
+});
+
+describe('speed', () => {
+  test('a faster clip gets shorter and still runs through the same stretch of source', () => {
+    const { project, ids } = projectWith(2);
+    const fast = findClip(setClipSpeed(project, ids[0], 4), ids[0])!;
+    expect(fast).toMatchObject({ start: 2, in: 0, duration: 2.5, speed: 4 });
+    expect(sourceTime(fast, 2)).toBe(0);
+    expect(sourceTime(fast, 4.5)).toBe(10);
+    expect(timelineTime(fast, 6)).toBe(3.5);
+  });
+
+  test('a slower clip stops at the next clip on its track instead of running over it', () => {
+    const { project, ids } = projectWith(0, 14);
+    const slow = findClip(setClipSpeed(project, ids[0], 0.5), ids[0])!;
+    expect(slow).toMatchObject({ speed: 0.5, duration: 14 });
+    expect(sourceTime(slow, 14)).toBe(7);
+  });
+
+  test('the speed stays within what the clip can take', () => {
+    const { project, ids } = projectWith(0);
+    expect(findClip(setClipSpeed(project, ids[0], 1000), ids[0])!.speed).toBe(16);
+    expect(findClip(setClipSpeed(project, ids[0], 0), ids[0])!.speed).toBe(0.1);
+    const short = trimClip(project, ids[0], 'end', 0.4);
+    expect(findClip(setClipSpeed(short, ids[0], 16), ids[0])).toMatchObject({ speed: 4, duration: 0.1 });
+  });
+
+  test('cutting and trimming a fast clip keep each piece on its part of the source', () => {
+    const { project, ids } = projectWith(0);
+    const fast = setClipSpeed(project, ids[0], 2);
+    const [left, right] = splitClip(fast, ids[0], 2).clips;
+    expect(left).toMatchObject({ start: 0, in: 0, duration: 2 });
+    expect(right).toMatchObject({ start: 2, in: 4, duration: 3, speed: 2 });
+    const trimmed = findClip(trimClip(fast, ids[0], 'start', 1, ASSET_SECONDS), ids[0])!;
+    expect(trimmed).toMatchObject({ start: 1, in: 2, duration: 4 });
+    const grown = findClip(trimClip(trimClip(fast, ids[0], 'end', 2, ASSET_SECONDS), ids[0], 'end', 99, ASSET_SECONDS), ids[0])!;
+    expect(grown.duration).toBe(5);
+  });
+
+  test('going back to normal speed gives the clip its length back', () => {
+    const { project, ids } = projectWith(0);
+    const back = setClipSpeed(setClipSpeed(project, ids[0], 8), ids[0], 1);
+    expect(findClip(back, ids[0])).toMatchObject({ speed: 1, duration: 10 });
   });
 });
 

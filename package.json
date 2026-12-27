@@ -3,20 +3,26 @@
   "version": "0.1.0",
   "private": true,
   "description": "Editor de vídeo de escritorio con reencuadre 360 en la propia línea de tiempo",
+  "license": "MIT",
+  "homepage": "https://guillerming.es/projects/second-shot",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && vite build",
     "start": "npm run build && electron .",
     "dist": "npm run build && electron-builder --mac",
+    "release": "node scripts/release.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "mcp:tools": "vitest run src/commands -u",
     "test:app": "npm run build && node tests/app.e2e.mjs",
+    "test:update": "npm run build && node tests/update.e2e.mjs",
     "samples": "bash scripts/make-samples.sh"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@huggingface/transformers": "^4.3.2",
     "mediabunny": "^1.66.8"
   },
   "devDependencies": {
@@ -32,10 +38,30 @@
   "build": {
     "appId": "es.guillerming.secondshot",
     "productName": "Second Shot",
+    "artifactName": "Second-Shot-${version}-${arch}.${ext}",
     "files": [
       "dist/**",
       "electron/**",
-      "package.json"
+      "package.json",
+      "!electron/**/*.test.mjs",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/onnxruntime-node/bin/*/linux/**",
+      "!node_modules/onnxruntime-node/bin/*/win32/**"
+    ],
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/**",
+      "node_modules/sharp/**",
+      "node_modules/@img/**"
+    ],
+    "extraResources": [
+      {
+        "from": "bin/second-shot-mcp.mjs",
+        "to": "mcp/second-shot-mcp.mjs"
+      },
+      {
+        "from": "electron/mcp/tools.json",
+        "to": "mcp/tools.json"
+      }
     ],
     "directories": {
       "output": "release",
@@ -53,6 +79,12 @@
       "target": [
         {
           "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
           "arch": [
             "arm64"
           ]

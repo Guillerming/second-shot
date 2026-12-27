@@ -2,22 +2,24 @@ import {
   AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, StreamTarget,
   canEncodeAudio, getFirstEncodableVideoCodec, type StreamTargetChunk,
 } from 'mediabunny';
-import { sequenceDuration } from '../core/project';
+import { findSequence } from '../core/project';
+import { sequenceDuration } from '../core/timeline';
 import type { Project } from '../core/types';
-import { scheduleClipAudio } from '../media/audio';
+import { hasSound, mixWindows } from '../media/audio';
 import type { MediaLibrary } from '../media/library';
+import type { LutLibrary } from '../media/luts';
 import { native } from '../platform/native';
-import { audibleClips } from '../playback/engine';
 import { FrameRenderer } from '../render/frameRenderer';
 
-const SAMPLE_RATE = 48000;
-const AUDIO_CHUNK_SECONDS = 1;
+const AUDIO_FORMAT = { channels: 2, sampleRate: 48000 } as const;
 
 export interface ExportOptions {
   /** Video bitrate in bits per second. */
   readonly bitrate: number;
   /** Absolute path of the MP4 to write. */
   readonly path: string;
+  /** Whether subtitles are drawn on the picture. */
+  readonly subtitles: boolean;
   readonly onProgress: (fraction: number) => void;
   readonly signal: AbortSignal;
 }
@@ -30,20 +32,25 @@ export function suggestedBitrate(width: number, height: number, fps: number): nu
 }
 
 /**
- * Renders the whole sequence to an MP4 (H.264 + AAC) on disk. The file only appears at
+ * Renders a whole sequence to an MP4 (H.264 + AAC) on disk. The file only appears at
  * `options.path` once it is complete: a cancelled or failed export leaves nothing behind
  * and never touches a file that was already there.
  */
-export async function exportSequence(project: Project, media: MediaLibrary, options: ExportOptions): Promise<void> {
-  const { width, height, fps } = project.sequence;
-  const duration = sequenceDuration(project);
+export async function exportSequence(
+  project: Project, sequenceId: string, media: MediaLibrary, luts: LutLibrary, options: ExportOptions,
+): Promise<void> {
+  const sequence = findSequence(project, sequenceId);
+  if (!sequence) throw new ExportError('La secuencia ya no existe.');
+  const { width, height, fps } = sequence;
+  const duration = sequenceDuration(sequence);
   if (duration <= 0) throw new ExportError('La secuencia está vacía.');
+  await luts.ready(project);
 
   const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9'], { width, height });
   if (!codec) throw new ExportError(`Este equipo no puede codificar vídeo a ${width} × ${height}.`);
 
-  const audio = await renderAudio(project, media, duration, options.signal);
-  const withAudio = audio !== null && (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: SAMPLE_RATE }));
+  const withAudio = hasSound(project, sequence, media)
+    && (await canEncodeAudio('aac', { numberOfChannels: AUDIO_FORMAT.channels, sampleRate: AUDIO_FORMAT.sampleRate }));
 
   // Opened inside the guarded block below, so every way out of it closes the file.
   let writer = -1;
@@ -56,7 +63,7 @@ export async function exportSequence(project: Project, media: MediaLibrary, opti
   const output = new Output({ format: new Mp4OutputFormat(), target: new StreamTarget(writable, { chunked: true }) });
 
   const canvas = new OffscreenCanvas(width, height);
-  const renderer = new FrameRenderer(canvas, media);
+  const renderer = new FrameRenderer(canvas, media, luts);
   const videoSource = new CanvasSource(canvas, { codec, bitrate: options.bitrate, keyFrameInterval: 2 });
   output.addVideoTrack(videoSource, { frameRate: fps });
   const audioSource = withAudio ? new AudioBufferSource({ codec: 'aac', bitrate: 192_000 }) : null;
@@ -71,17 +78,18 @@ export async function exportSequence(project: Project, media: MediaLibrary, opti
       for (let frame = 0; frame < frames; frame++) {
         if (options.signal.aborted) throw new DOMException('Exportación cancelada', 'AbortError');
         const time = frame / fps;
-        await renderer.renderExact(project, time);
+        await renderer.renderExact(project, sequenceId, time, { subtitles: options.subtitles });
         await videoSource.add(time, 1 / fps);
         options.onProgress((frame + 1) / frames);
       }
       videoSource.close();
     };
     const writeAudio = async () => {
-      if (!audioSource || !audio) return;
-      for (const chunk of sliceBuffer(audio, AUDIO_CHUNK_SECONDS)) {
+      if (!audioSource) return;
+      // Mixed a stretch at a time, as the file asks for it: the sound of a long sequence is never in memory whole.
+      for await (const stretch of mixWindows(project, sequence, media, duration, options.signal, AUDIO_FORMAT)) {
         if (options.signal.aborted) return;
-        await audioSource.add(chunk);
+        await audioSource.add(stretch);
       }
       audioSource.close();
     };
@@ -96,31 +104,5 @@ export async function exportSequence(project: Project, media: MediaLibrary, opti
     renderer.dispose();
     // Covers a failure before the muxer ever opened its stream. A no-op otherwise.
     await native.closeWriter(writer, false);
-  }
-}
-
-/** Mixes every audible clip offline. Returns null when the sequence has no sound. */
-async function renderAudio(project: Project, media: MediaLibrary, duration: number, signal: AbortSignal): Promise<AudioBuffer | null> {
-  const clips = audibleClips(project, media);
-  if (clips.length === 0) return null;
-  const context = new OfflineAudioContext(2, Math.ceil(duration * SAMPLE_RATE), SAMPLE_RATE);
-  await Promise.all(clips.map((clip) => {
-    const sink = media.audioSink(clip.assetId);
-    return sink ? scheduleClipAudio(clip, sink, {
-      context, destination: context.destination, timelineOrigin: 0, contextOrigin: 0, lookahead: Infinity, signal,
-    }) : Promise.resolve();
-  }));
-  return context.startRendering();
-}
-
-function* sliceBuffer(buffer: AudioBuffer, seconds: number): Generator<AudioBuffer> {
-  const size = Math.round(seconds * buffer.sampleRate);
-  for (let offset = 0; offset < buffer.length; offset += size) {
-    const length = Math.min(size, buffer.length - offset);
-    const chunk = new AudioBuffer({ length, numberOfChannels: buffer.numberOfChannels, sampleRate: buffer.sampleRate });
-    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-      chunk.copyToChannel(buffer.getChannelData(channel).subarray(offset, offset + length), channel);
-    }
-    yield chunk;
   }
 }
