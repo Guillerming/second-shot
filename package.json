@@ -76,6 +76,9 @@
     ],
     "mac": {
       "category": "public.app-category.video",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Para que puedas contarle a Magic Edit, hablando, el vídeo que quieres."
+      },
       "target": [
         {
           "target": "dmg",

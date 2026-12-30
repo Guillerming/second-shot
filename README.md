@@ -2,7 +2,7 @@
 
 Editor de vídeo de escritorio (Mac) con el reencuadre 360 dentro de la propia línea de tiempo. Un clip 360 y uno normal conviven en la misma secuencia: giras la cámara virtual arrastrando en el monitor, animas el encuadre con keyframes y exportas a MP4, sin pasar antes por otro programa.
 
-Todo ocurre en tu equipo. Los vídeos se usan desde donde están, sin copiarlos ni subirlos a ningún sitio.
+El montaje y la exportación ocurren en tu equipo. Los vídeos se usan desde donde están, sin copiarlos ni subirlos a ningún sitio. La excepción es Magic Edit, que solo funciona si lo usas tú o un agente al que se lo pidas: manda a Claude textos y fotogramas sueltos, nunca los vídeos. Ver «Magic Edit» y «Qué sale de tu equipo».
 
 ## Arrancar
 
@@ -38,7 +38,7 @@ La app va firmada solo en local, sin cuenta de desarrollador de Apple. Si el `.d
 
 La versión es la de `package.json`. La app la enseña en la barra superior, junto al nombre, y en «Acerca de Second Shot».
 
-Al abrirse, la app pregunta a GitHub qué versión está publicada. Lo único que envía es esa petición. Si hay una más nueva, el número de la barra pasa a decir «Actualizar a…». Al pulsarlo se abre «Actualizaciones» (también en el menú Second Shot, «Buscar actualizaciones…»), que dice cuánto pesa la descarga. Al aceptar, la app descarga la versión nueva, comprueba que es el archivo publicado (tamaño y huella SHA-512), se sustituye a sí misma y se reinicia. El proyecto se guarda antes de reiniciar. Si algo falla, queda la app que había. La comprobación al abrir se apaga en ese mismo diálogo.
+Al abrirse, la app pregunta a GitHub qué versión está publicada. Si hay una más nueva, el número de la barra pasa a decir «Actualizar a…». Al pulsarlo se abre «Actualizaciones» (también en el menú Second Shot, «Buscar actualizaciones…»), que dice cuánto pesa la descarga. Al aceptar, la app descarga la versión nueva, comprueba que es el archivo publicado (tamaño y huella SHA-512), se sustituye a sí misma y se reinicia. El proyecto se guarda antes de reiniciar. Si algo falla, queda la app que había. La comprobación al abrir se apaga en ese mismo diálogo.
 
 Las versiones se publican como «releases» de GitHub (cada release es una versión con sus archivos de descarga). El repositorio está escrito en un solo sitio, `electron/update/feed.mjs`, y tiene que ser público: la app no lleva ninguna clave. Publicar una versión:
 
@@ -53,6 +53,12 @@ npm run release -- "Qué cambia en esta versión"
 El primero sube el número (también vale `patch` o `major`). El segundo empaqueta y crea la release con el instalador, el `.zip`, la lista `latest-mac.yml` que leen las apps instaladas y una copia del instalador con nombre fijo, `Second-Shot-arm64.dmg`, para que un mismo enlace descargue siempre el último. Necesita la orden `gh` con la sesión iniciada.
 
 Lo que no garantiza: la descarga se valida contra lo publicado en GitHub, no contra una firma de Apple, porque no hay cuenta de desarrollador. Sin probar todavía con una versión publicada de verdad ni con una copia instalada desde un `.dmg` descargado por el navegador, donde macOS puede pedir permiso para que la app se sustituya («Gestión de apps»); en ese caso la app lo explica y deja instalar a mano.
+
+## Qué sale de tu equipo
+
+- **La consulta de versión** a GitHub, al abrir la app. Se apaga en «Actualizaciones».
+- **Lo que necesita Magic Edit**, solo cuando se usa. Ver «Magic Edit».
+- **La descarga de un modelo de Whisper**, solo cuando la pides.
 
 ## Proyectos y archivos
 
@@ -121,6 +127,9 @@ Exportación
 - MP4 con H.264 y AAC al tamaño y los fotogramas de la secuencia.
 - Formatos horizontales, vertical 1080 × 1920, cuadrado o a medida.
 
+Magic Edit
+- Cuentas tu idea en voz alta, eliges los archivos y la app monta una primera versión editable. Ver «Magic Edit».
+
 Agentes
 - Un agente de IA puede manejar la app entera por MCP. Ver «Agentes».
 
@@ -136,6 +145,16 @@ Whisper es un modelo de reconocimiento de voz. Aquí es un complemento opcional:
 - El resultado llega como subtítulos en una pista nueva, para repasarlos: una transcripción automática siempre trae algún error.
 
 `node scripts/whisper-manifest.mjs` regenera esa lista. Con `--latest` la fija a la última revisión publicada.
+
+## Magic Edit
+
+El botón de la esquina (⇧⌘M) abre una conversación: pide tu idea, los archivos, para qué es el vídeo y un último apunte. Se contesta hablando o escribiendo. Al terminar abre en la línea de tiempo una secuencia por cada formato que haga falta (horizontal, vertical o cuadrado). Un solo ⌘Z lo deshace todo.
+
+- **Vídeo hablado:** quita repeticiones, tomas falsas y silencios, corta en las pausas y pone subtítulos si los pides.
+- **Montaje con música:** elige planos y los corta al ritmo de la canción. En los clips 360 elige hacia dónde mirar.
+- **Quién decide:** Claude. La app usa el Claude Code instalado en tu Mac, con tu cuenta, o una clave de API de Anthropic, que se guarda cifrada en el equipo y cuyo uso te cobra Anthropic.
+- **Qué recibe Claude:** lo que has dicho, ya escrito, los nombres de los archivos, la transcripción de los clips y fotogramas sueltos en pequeño. Tu voz, el sonido y los vídeos no salen del equipo.
+- **Whisper** hace falta para hablarle y para entender lo que se dice en los clips. Sin él se contesta escribiendo, y el montaje se decide solo por la imagen.
 
 ## Agentes
 
@@ -157,7 +176,7 @@ Cómo funciona y qué protege:
 - Las órdenes que escriben archivos (exportar, guardar, `.srt`) no sustituyen uno existente si no se pide expresamente.
 - Se apaga en Archivo, «Permitir el control por agentes».
 
-Las herramientas siguen el patrón `entidad_verbo`: `clip_add`, `clip_edit`, `clip_delete`, y lo mismo para `sequence`, `track`, `keyframe`, `mask`, `asset`, `camera`, `lut` y `subtitle`. Además: `project_get`, `reference_get`, `sequence_get`, `sequence_nest`, `clip_split`, `subtitle_import_srt`, `subtitle_export_srt`, `subtitle_transcribe`, `video_export`, `project_save`, `project_undo` y otras. La lista completa con sus argumentos está en `electron/mcp/tools.json`.
+Las herramientas siguen el patrón `entidad_verbo`: `clip_add`, `clip_edit`, `clip_delete`, y lo mismo para `sequence`, `track`, `keyframe`, `mask`, `asset`, `camera`, `lut` y `subtitle`. Además: `project_get`, `reference_get`, `sequence_get`, `sequence_nest`, `sequence_magic_edit`, `clip_split`, `subtitle_import_srt`, `subtitle_export_srt`, `subtitle_transcribe`, `video_export`, `project_save`, `project_undo` y otras. La lista completa con sus argumentos está en `electron/mcp/tools.json`.
 
 ## Atajos
 
@@ -187,6 +206,7 @@ En el monitor: arrastrar gira la vista 360 o mueve un clip normal, la rueda camb
 - **Velocidad:** el tono del sonido cambia con ella (no hay corrección de tono) y es constante en todo el clip (no hay rampas). A velocidades altas la vista previa puede ir a saltos, porque descodifica todos los fotogramas intermedios (sin medir todavía); la exportación es exacta.
 - **Máscaras:** los puntos de un trazado son esquina o curva automática, sin tiradores para ajustar la curva a mano. Una máscara no se anima con keyframes: se mueve con su clip si se marca «siguen al clip».
 - **Transcripción:** probada el 2026-12-26 con los tres modelos descargados y una voz sintética del Mac, en español y en inglés: 15 segundos de audio tardan entre 1 y 6 segundos según el modelo. Con el modelo Rápido el español sale con errores; Equilibrado y Preciso lo escribieron bien. Sin probar con grabaciones reales (ruido, música, varias voces) ni con audios largos. El idioma se detecta una vez por secuencia, así que una que mezcle idiomas se escribe entera en el primero que se oye. Usa el procesador, no la gráfica.
+- **Magic Edit:** probado el 2026-12-29 con material sintético y Claude Code: un vídeo hablado de 25 segundos y un montaje con música y clips 360. Sin probar con grabaciones reales, con un micrófono real ni con una clave de API de verdad. Hasta 40 archivos por montaje. No pone títulos ni efectos.
 - **Tablas `.cube`:** los filtros incluidos están comprobados en la app; la carga de un `.cube` propio solo en las pruebas de lógica.
 
 ## Rendimiento
@@ -209,11 +229,13 @@ Lo que estas cifras no cubren: archivos reales de cámara (más bitrate y otra e
 
 - `electron/`: la ventana, el menú y los diálogos del sistema (`main.mjs`), y el puente que da a la interfaz acceso al disco (`preload.cjs`). La lectura y la escritura de vídeo ocurren en el propio proceso de la interfaz, sin viajes entre procesos.
 - `electron/whisper/`: la descarga verificada de los modelos y el proceso aparte donde se transcribe.
+- `electron/claude/`: habla con Claude, por Claude Code o por la API, y guarda la clave cifrada.
 - `electron/update/`: qué versión hay publicada, la descarga verificada de la nueva y la sustitución de la app.
 - `electron/mcp/`: la puerta local por la que entran los agentes y la lista de herramientas.
 - `bin/second-shot-mcp.mjs`: el servidor MCP que arrancan los agentes.
 - `src/platform`: lo que la interfaz sabe del sistema: el puente y el archivo de proyecto.
 - `src/core`: el proyecto como datos inmutables, las operaciones de línea de tiempo, keyframes, máscaras, color, subtítulos y el historial de deshacer. Sin dependencias del entorno y con tests.
+- `src/core/magic` y `src/magic`: Magic Edit. Lo primero es la lógica (qué se oye y se ve, qué se le pregunta a Claude, cómo su respuesta se vuelve secuencias); lo segundo la conecta con los archivos y con Claude.
 - `src/commands`: todo lo que un agente puede hacer, como comandos sobre el mismo núcleo que usa la interfaz.
 - `src/media`: abre archivos con [Mediabunny](https://mediabunny.dev), descodifica con WebCodecs (el chip de vídeo del equipo), programa el audio y prepara el que se transcribe.
 - `src/render`: compositor en WebGL2. Cada clip se dibuja en su propia superficie (proyección, color, máscaras) y se funde con lo que hay debajo; las secuencias anidadas se dibujan igual, una dentro de otra.

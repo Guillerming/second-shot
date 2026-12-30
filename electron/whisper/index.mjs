@@ -25,8 +25,12 @@ export function registerWhisper({ app, ipcMain, utilityProcess, send, debug }) {
     return model;
   };
 
-  /** What is running now and how to stop it. One thing at a time. */
-  let stop = null;
+  /**
+   * What is running now and how to stop it, one thing at a time per lane: `work` is downloads
+   * and footage, `answer` is what the user says to the app, which must not wait for the rest.
+   * @type {{ work: (() => void) | null, answer: (() => void) | null }}
+   */
+  const stops = { work: null, answer: null };
   /** Temporary audio files handed to the page; only these are ever read and deleted. */
   const scratch = new Set();
   let lastProgress = 0;
@@ -56,32 +60,37 @@ export function registerWhisper({ app, ipcMain, utilityProcess, send, debug }) {
   });
 
   ipcMain.handle('whisper:install', (_event, id) => outcome(async () => {
-    if (stop) throw new WhisperError('Ya hay una descarga o una transcripción en marcha.');
+    if (stops.work) throw new WhisperError('Ya hay una descarga o una transcripción en marcha.');
     const model = await find(id);
     const controller = new AbortController();
-    stop = () => controller.abort();
+    stops.work = () => controller.abort();
     try {
       await install(root(), model, hostOf(await manifest), {
         signal: controller.signal,
         onProgress: (done, total) => progress({ kind: 'download', done, total }, done === total),
       });
     } finally {
-      stop = null;
+      stops.work = null;
     }
   }));
 
   ipcMain.handle('whisper:uninstall', (_event, id) => outcome(async () => uninstall(root(), await find(id))));
 
+  // Sound that will not be transcribed after all.
+  ipcMain.handle('whisper:discard', async (_event, pcmPath) => {
+    if (scratch.delete(pcmPath)) await rm(pcmPath, { force: true });
+  });
   ipcMain.handle('whisper:scratch', () => {
     const file = path.join(app.getPath('temp'), `second-shot-${randomUUID()}.f32`);
     scratch.add(file);
     return file;
   });
 
-  ipcMain.handle('whisper:transcribe', (_event, { id, pcmPath, language }) => outcome(async () => {
+  ipcMain.handle('whisper:transcribe', (_event, { id, pcmPath, language, answer }) => outcome(async () => {
+    const lane = answer ? 'answer' : 'work';
     if (!scratch.has(pcmPath)) throw new WhisperError('No reconozco ese audio.');
     try {
-      if (stop) throw new WhisperError('Ya hay una descarga o una transcripción en marcha.');
+      if (stops[lane]) throw new WhisperError('Ya hay una descarga o una transcripción en marcha.');
       const model = await find(id);
       if (!(await isInstalled(root(), model))) throw new WhisperError('Ese modelo no está instalado.');
       return await new Promise((resolve, reject) => {
@@ -90,12 +99,13 @@ export function registerWhisper({ app, ipcMain, utilityProcess, send, debug }) {
         const finish = (settle, value) => {
           if (settled) return;
           settled = true;
-          stop = null;
+          stops[lane] = null;
           child.kill();
           settle(value);
         };
-        stop = () => finish(reject, new Error(CANCELLED));
+        stops[lane] = () => finish(reject, new Error(CANCELLED));
         child.on('message', (message) => {
+          if (lane === 'answer' && (message.type === 'progress' || message.type === 'stage')) return;
           if (message.type === 'progress') progress({ kind: 'transcribe', done: message.done, total: message.total }, message.done === message.total);
           if (message.type === 'stage') progress({ kind: 'stage', stage: message.stage }, true);
           if (message.type === 'done') finish(resolve, { segments: message.segments, language: message.language });
@@ -110,5 +120,5 @@ export function registerWhisper({ app, ipcMain, utilityProcess, send, debug }) {
     }
   }));
 
-  ipcMain.handle('whisper:cancel', () => stop?.());
+  ipcMain.handle('whisper:cancel', (_event, answer) => stops[answer ? 'answer' : 'work']?.());
 }

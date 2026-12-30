@@ -1,7 +1,7 @@
 import { LutError } from '../core/color';
 import { setValue } from '../core/keyframes';
 import {
-  addAsset, addCamera, addLut, addSequence, canNest, createCamera, createSequence, findSequence, nestClips, placeSource,
+  addLut, addSequence, addShot, canNest, createSequence, findSequence, nestClips, placeSource,
   removeAsset, removeSequence, updateAsset, updateSequence,
 } from '../core/project';
 import { DEFAULT_TITLE_STYLE } from '../core/props';
@@ -16,7 +16,7 @@ import { baseName, native, sibling, withoutExtension, type FileFilter } from '..
 import type { Engine } from '../playback/engine';
 import { clamp, toast } from './dom';
 
-const MEDIA_FILTERS: FileFilter[] = [
+export const MEDIA_FILTERS: FileFilter[] = [
   { name: 'Vídeo, audio e imágenes', extensions: [...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS, ...IMAGE_EXTENSIONS] },
 ];
 const SRT_FILTERS: FileFilter[] = [{ name: 'Subtítulos SubRip', extensions: ['srt'] }];
@@ -41,13 +41,7 @@ export function createActions(store: Store, media: MediaLibrary, engine: Engine,
       try {
         const opened = await media.open(path);
         const cameraName = media.cameraOf(opened.id);
-        store.commit((p) => {
-          // Files that name their camera share its colour profile, made the first time one shows up.
-          if (!cameraName) return addAsset(p, opened);
-          const camera = p.cameras.find((c) => c.name === cameraName) ?? createCamera(cameraName);
-          const withCamera = p.cameras.includes(camera) ? p : addCamera(p, camera);
-          return addAsset(withCamera, { ...opened, cameraId: camera.id });
-        });
+        store.commit((p) => addShot(p, opened, cameraName));
         added.push(opened);
       } catch (error) {
         if (!(error instanceof MediaError)) console.error(error);

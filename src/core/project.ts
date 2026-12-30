@@ -74,6 +74,14 @@ export function addAsset(project: Project, asset: Asset): Project {
   return { ...project, assets: [...project.assets, asset] };
 }
 
+/** Adds a file that says which camera shot it: files of one camera share its colour profile, made the first time one shows up. */
+export function addShot(project: Project, asset: Asset, cameraName: string | null): Project {
+  if (!cameraName) return addAsset(project, asset);
+  const known = project.cameras.find((c) => c.name === cameraName);
+  const camera = known ?? createCamera(cameraName);
+  return addAsset(known ? project : addCamera(project, camera), { ...asset, cameraId: camera.id });
+}
+
 export function updateAsset(project: Project, id: string, patch: Partial<Asset>): Project {
   return { ...project, assets: project.assets.map((a) => (a.id === id ? { ...a, ...patch } : a)) };
 }

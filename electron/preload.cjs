@@ -56,14 +56,27 @@ contextBridge.exposeInMainWorld('native', {
     install: (id) => ipcRenderer.invoke('whisper:install', id),
     uninstall: (id) => ipcRenderer.invoke('whisper:uninstall', id),
     scratch: () => ipcRenderer.invoke('whisper:scratch'),
+    discard: (pcmPath) => ipcRenderer.invoke('whisper:discard', pcmPath),
     transcribe: (request) => ipcRenderer.invoke('whisper:transcribe', request),
-    cancel: () => ipcRenderer.invoke('whisper:cancel'),
+    cancel: (answer) => ipcRenderer.invoke('whisper:cancel', answer),
     /** One listener at a time: the dialog that is open. Null stops listening. */
     onProgress: (listener) => {
       ipcRenderer.removeAllListeners('whisper:progress');
       if (listener) ipcRenderer.on('whisper:progress', (_event, payload) => listener(payload));
     },
   },
+
+  claude: {
+    status: () => ipcRenderer.invoke('claude:status'),
+    use: (way) => ipcRenderer.invoke('claude:use', way),
+    setKey: (key) => ipcRenderer.invoke('claude:setKey', key),
+    removeKey: () => ipcRenderer.invoke('claude:removeKey'),
+    ask: (id, question) => ipcRenderer.invoke('claude:ask', id, question),
+    cancel: (id) => ipcRenderer.invoke('claude:cancel', id),
+  },
+
+  /** Asks the system for the microphone. Resolves to whether the app may listen. */
+  allowMicrophone: () => ipcRenderer.invoke('microphone:allow'),
 
   updates: {
     status: () => ipcRenderer.invoke('updates:status'),

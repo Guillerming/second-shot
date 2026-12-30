@@ -1,3 +1,4 @@
+import type { Shape } from '../core/magic/brief';
 import type { Cue } from '../core/srt';
 import type { Store } from '../core/store';
 import type { Asset } from '../core/types';
@@ -19,6 +20,15 @@ export interface ExportRequest {
   /** Megabits per second; null for the one suggested for the frame size. */
   readonly megabits: number | null;
   readonly subtitles: boolean;
+}
+
+export interface MagicRequest {
+  readonly paths: readonly string[];
+  readonly idea: string;
+  /** Null lets the idea decide. */
+  readonly shapes: readonly Shape[] | null;
+  readonly maxSeconds: number | null;
+  readonly subtitles: boolean | null;
 }
 
 /** Everything a command may touch besides the project itself. The app provides it; tests fake it. */
@@ -45,6 +55,8 @@ export interface CommandHost {
   /** Replaces the open project with the one at `path`. Resolves to whether it did. */
   openProject(path: string): Promise<boolean>;
   exportVideo(request: ExportRequest): Promise<{ bytes: number | null; seconds: number }>;
+  /** Edits files into new sequences the way the Magic Edit button does. Resolves to their ids and to what was asked for and could not be done. */
+  magicEdit(request: MagicRequest): Promise<{ sequenceIds: string[]; missing: string }>;
   speechModels(): Promise<WhisperModel[]>;
   transcribe(sequenceId: string, modelId: string, language: string | null): Promise<{ cues: Cue[]; language: string | null }>;
 }

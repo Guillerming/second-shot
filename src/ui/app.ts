@@ -11,6 +11,7 @@ import { openAgentDialog } from './agentDialog';
 import type { AppContext } from './context';
 import { h, icon, iconButton, toast } from './dom';
 import { openExportDialog } from './exportDialog';
+import { createMagicButton, type MagicButton } from './magicButton';
 import { createInspector } from './inspector';
 import { createMediaBin } from './mediaBin';
 import { createTimeline } from './timeline';
@@ -28,6 +29,7 @@ export async function mountApp(host: HTMLElement): Promise<AppContext> {
   const actions = createActions(store, media, engine, luts);
   const app: AppContext = { store, media, luts, engine, actions, projectFile };
 
+  const magic = createMagicButton(app);
   const undo = iconButton('undo', 'Deshacer (⌘Z)', () => store.undo());
   const redo = iconButton('redo', 'Rehacer (⇧⌘Z)', () => store.redo());
   const title = h('span', { class: 'project-name' });
@@ -43,6 +45,7 @@ export async function mountApp(host: HTMLElement): Promise<AppContext> {
     ),
     h('main', { class: 'workspace' }, createMediaBin(app), createViewer(app, canvas), createInspector(app)),
     createTimeline(app),
+    magic.element,
   );
 
   const sync = () => {
@@ -67,7 +70,7 @@ export async function mountApp(host: HTMLElement): Promise<AppContext> {
   });
 
   bindShortcuts(app);
-  bindCommands(app);
+  bindCommands(app, magic);
   await projectFile.restore();
   // Agents are let in last, once there is a project for them to find.
   serveAgents(app);
@@ -76,7 +79,7 @@ export async function mountApp(host: HTMLElement): Promise<AppContext> {
 }
 
 /** Commands sent by the app menu (and by the system, when a project file is double clicked). */
-function bindCommands(app: AppContext): void {
+function bindCommands(app: AppContext, magic: MagicButton): void {
   const { store, actions, projectFile } = app;
   const typing = () => document.activeElement?.matches('input:not([type=range]), textarea') ?? false;
   const commands: Record<string, (payload?: unknown) => void> = {
@@ -87,6 +90,7 @@ function bindCommands(app: AppContext): void {
     saveAs: () => void projectFile.saveAs(),
     import: () => void actions.pickFiles(),
     export: () => openExportDialog(app),
+    magic: () => magic.open(),
     agents: () => void openAgentDialog(),
     updates: () => void openUpdateDialog(),
     // While typing, undo belongs to the text field.
@@ -102,7 +106,8 @@ function bindCommands(app: AppContext): void {
 function bindShortcuts({ store, engine, actions }: AppContext): void {
   window.addEventListener('keydown', (event) => {
     const target = event.target as HTMLElement;
-    if (target.closest('dialog')) return;
+    // Even when the focus was left outside of it: what is behind a dialog is not being edited.
+    if (document.querySelector('dialog[open]')) return;
     // Escape works from any control: it lets go of the control, then of the mask or the selection.
     const typing = target.closest('input:not([type=range]), select, textarea') !== null;
     if (typing && event.key !== 'Escape') return;

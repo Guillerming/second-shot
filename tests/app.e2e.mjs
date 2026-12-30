@@ -2,7 +2,7 @@
 // Needs the example clips (npm run samples) and a build (npm run test:app does it).
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
@@ -44,13 +44,35 @@ const modelHost = createServer((request, response) => {
 });
 await new Promise((resolve) => modelHost.listen(0, '127.0.0.1', resolve));
 
+// Stands in for Claude Code: signed in, and with an answer for each kind of question.
+const claudeProgram = path.join(work, 'claude');
+const claudeLog = path.join(work, 'claude.jsonl');
+writeFileSync(claudeProgram, `#!${process.execPath}
+const { appendFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'auth') return console.log(JSON.stringify({ loggedIn: true }));
+let input = '';
+process.stdin.on('data', (d) => { input += d; }).on('end', () => {
+  const content = JSON.parse(input).message.content;
+  const schema = args[args.indexOf('--json-schema') + 1];
+  const planning = schema.includes('pieces');
+  appendFileSync(${JSON.stringify(claudeLog)}, JSON.stringify({ planning, images: content.filter((c) => c.type === 'image').length, text: content.filter((c) => c.type === 'text').map((c) => c.text).join('\\n') }) + '\\n');
+  const shot = (clip, from, more) => ({ clip, type: 'shot', from, to: from, seconds: 1.5, subjectX: 50, subjectY: 50, look: 'none', lookEnd: 'none', framing: 'normal', ...more });
+  const answer = planning
+    ? { name: 'Prueba mágica', pieces: [shot(0, 0, { look: 'C', lookEnd: 'D' }), shot(1, 0)], soundtrackClip: -1, soundtrackRole: 'none', missing: 'No puedo poner títulos.' }
+    : { kind: 'montage', shapes: ['vertical', 'square'], knowsPurpose: true, maxSeconds: 0, subtitles: false, question: '' };
+  console.log(JSON.stringify({ type: 'result', structured_output: answer }));
+});
+`);
+chmodSync(claudeProgram, 0o755);
+
 const errors = [];
 let app;
 let page;
 
 async function launch(...extraArgs) {
   const host = `http://127.0.0.1:${modelHost.address().port}`;
-  const env = { ...process.env, SECOND_SHOT_DEBUG: '1', SECOND_SHOT_USER_DATA: userData, SECOND_SHOT_WHISPER_HOST: host, SECOND_SHOT_UPDATE_FEED: `${host}/updates` };
+  const env = { ...process.env, SECOND_SHOT_DEBUG: '1', SECOND_SHOT_USER_DATA: userData, SECOND_SHOT_CLAUDE: claudeProgram, SECOND_SHOT_WHISPER_HOST: host, SECOND_SHOT_UPDATE_FEED: `${host}/updates` };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.SECOND_SHOT_DEV_URL;
   // SECOND_SHOT_APP points the same checks at a packaged app instead of the source tree.
@@ -103,7 +125,7 @@ const allOnline = (count) => page.waitForFunction((n) => {
 
 /** Colour of the viewer at a fraction of its size, read from a real screenshot of the window. With a size, the brightest value of each channel in that area. */
 async function viewerPixel(fx, fy, width = 4, height = 4) {
-  const box = await page.locator('canvas').boundingBox();
+  const box = await page.locator('.viewer-canvas').boundingBox();
   const png = await page.screenshot({ clip: { x: box.x + box.width * fx - width / 2, y: box.y + box.height * fy - height / 2, width, height } });
   return page.evaluate(async ([base64, w, h]) => {
     const image = new Image();
@@ -812,6 +834,67 @@ try {
     const opened = await app.evaluate(() => globalThis.opened);
     assert.ok(opened.length >= 1 && opened.every((url) => url === 'https://github.com/Guillerming/second-shot/releases/latest'), `abrió ${opened}`);
     publishedVersion = null;
+  });
+
+  await step('Magic Edit pregunta, monta una secuencia por formato y todo se deshace de una vez', async () => {
+    await menu('new');
+    await page.waitForFunction(() => window.secondShot.projectFile.path === null && window.secondShot.store.project.assets.length === 0);
+    const sphere = mediaPaths.find((file) => file.includes('esfera'));
+    const phone = mediaPaths.find((file) => file.includes('vertical'));
+    await answerOpenDialog([sphere, phone].map((file) => (existsSync(file) ? file : path.join(moved, path.basename(file)))));
+    const magic = page.locator('dialog.magic');
+    await page.getByRole('button', { name: 'Magic Edit', exact: true }).click();
+    // No speech model here: it says so and goes on in writing.
+    await magic.getByRole('button', { name: 'Seguir sin él, escribiendo' }).click();
+    await magic.locator('.magic-type').fill('Un paseo con música para Instagram');
+    await magic.locator('.magic-type').press('Enter');
+    await magic.getByRole('button', { name: 'Elegir archivos…' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.magic-tile canvas').length === 2);
+    assert.equal((await state()).assets.length, 0, 'nada entra en el proyecto hasta el final');
+    await magic.getByRole('button', { name: 'Seguir', exact: true }).click();
+    await magic.getByRole('button', { name: 'Nada más' }).click();
+
+    const offer = page.locator('.magic-offer');
+    await offer.waitFor({ timeout: 60_000 });
+    assert.match(await offer.textContent(), /Si te gusta el resultado, puedo exportarlo.*No puedo poner títulos/);
+    const made = await page.evaluate(() => {
+      const { store } = window.secondShot;
+      return { open: store.sequence.name, sequences: store.project.sequences.slice(1).map((s) => ({ size: [s.width, s.height], clips: s.clips.map((c) => [c.duration, c.props.yaw, c.keyframes.yaw?.length ?? 0]) })) };
+    });
+    assert.equal(made.open, 'Prueba mágica · vertical');
+    const clips = [[1.5, 90, 2], [1.5, 0, 0]];
+    assert.deepEqual(made.sequences, [{ size: [1080, 1920], clips }, { size: [1080, 1080], clips }]);
+    const asked = readFileSync(claudeLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.match(asked[0].text, /Un paseo con música/);
+    assert.ok(asked.at(-1).planning && asked.at(-1).images >= 2, 'recibe imágenes de los dos clips');
+
+    await menu('undo');
+    await offer.waitFor({ state: 'detached' });
+    const after = await page.evaluate(() => [window.secondShot.store.project.assets.length, window.secondShot.store.project.sequences.length]);
+    assert.deepEqual(after, [0, 1]);
+  });
+
+  await step('un agente pide la misma edición y también es un solo paso de deshacer', async () => {
+    const agent = startAgent();
+    try {
+      await agent.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+      const paths = mediaPaths.filter((file) => /esfera|vertical/.test(file)).map((file) => (existsSync(file) ? file : path.join(moved, path.basename(file))));
+      const made = await agent.use('sequence_magic_edit', { paths, idea: 'Un paseo con música', shapes: ['horizontal'] });
+      assert.deepEqual(made.sequences.map((s) => [s.width, s.height]), [[1920, 1080]]);
+      assert.equal(made.notDone, 'No puedo poner títulos.');
+      await agent.use('project_undo');
+      assert.equal((await state()).assets.length, 0);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  await step('cerrar Magic Edit a medias no deja nada', async () => {
+    await page.getByRole('button', { name: 'Magic Edit', exact: true }).click();
+    await page.locator('.magic-setup').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('dialog.magic').waitFor({ state: 'detached' });
+    assert.equal((await state()).assets.length, 0);
   });
 
   assert.deepEqual(errors, [], 'la consola no tiene errores');

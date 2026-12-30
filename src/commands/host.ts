@@ -1,11 +1,17 @@
 import { findSequence } from '../core/project';
 import { exportSequence, suggestedBitrate } from '../export/exporter';
 import { transcribeSequence } from '../media/speech';
+import { NO_ANSWERS } from '../core/magic/brief';
+import { bestInstalled } from '../media/speech';
+import { letGo, makeEdit, openFiles, startListening, understand } from '../magic/run';
 import { native } from '../platform/native';
 import type { AppContext } from '../ui/context';
 import { toast } from '../ui/dom';
 import { COMMANDS } from './index';
 import { CommandError, describeCommands, runCommand, type CommandHost, type CommandOutcome } from './registry';
+
+/** Agents wait in line for each other: one edit cannot hold the rest for longer than this. */
+const MAGIC_LIMIT_MS = 15 * 60 * 1000;
 
 /** What the commands need from the running app. */
 export function createHost(app: AppContext): CommandHost {
@@ -58,6 +64,35 @@ export function createHost(app: AppContext): CommandHost {
       if (media.generation !== generation) throw new CommandError('Another project was opened in the app during the export: check the file before using it.');
       toast('Exportación del agente terminada.');
       return { bytes: await native.fileSize(path), seconds: (performance.now() - startedAt) / 1000 };
+    },
+    magicEdit: async ({ paths, idea, shapes, maxSeconds, subtitles }) => {
+      if (!(await native.claude.status()).using) throw new CommandError('Claude is not connected in Second Shot: the user has to do it once, from the Magic Edit button.');
+      const model = bestInstalled(await native.whisper.list());
+      // Whatever is still under way stops when this ends, well or badly.
+      const work = new AbortController();
+      const signal = AbortSignal.any([work.signal, AbortSignal.timeout(MAGIC_LIMIT_MS)]);
+      const { generation } = media;
+      const answers = { ...NO_ANSWERS, idea };
+      const { assets, problems } = await openFiles(app, paths);
+      if (problems.length > 0) {
+        letGo(app, assets);
+        throw new CommandError(problems.join(' '));
+      }
+      toast('Un agente está montando un vídeo con Magic Edit…');
+      native.blockSleep(true);
+      try {
+        const understood = await understand(answers, signal);
+        const brief = { ...understood, shapes: shapes ?? understood.shapes, maxSeconds: maxSeconds ?? understood.maxSeconds, subtitles: subtitles ?? understood.subtitles };
+        const { sequences, missing } = await makeEdit(app, { assets, generation, heard: startListening(app, assets, model?.id ?? null, signal), answers, brief, signal });
+        return { sequenceIds: sequences.map((s) => s.id), missing };
+      } catch (error) {
+        if (signal.aborted) throw new CommandError('Magic Edit took too long and was abandoned. Try with fewer or shorter files.');
+        throw error;
+      } finally {
+        work.abort();
+        native.blockSleep(false);
+        letGo(app, assets);
+      }
     },
     speechModels: () => native.whisper.list(),
     transcribe: async (sequenceId, modelId, language) => {

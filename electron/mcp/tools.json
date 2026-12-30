@@ -309,6 +309,59 @@
     "readOnly": false
   },
   {
+    "name": "sequence_magic_edit",
+    "description": "Magic Edit: looks at files, transcribes what is said in them, and has Claude edit them into a new sequence for each frame shape: which sentences or shots go in, in what order, and where a 360 file looks. Adds the files to the project and opens the result, all in one undo step. Takes from seconds to minutes. Uses the Claude account or API key set up in the app. For full control, edit with the other tools instead.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "A video, audio or image file.",
+            "pattern": "^/"
+          },
+          "description": "The files to work with. At least one must be a video or an image; an audio file can be the music or a narration.",
+          "minItems": 1
+        },
+        "idea": {
+          "type": "string",
+          "description": "What the video should be, in plain words: what it is about, where it is going, its tone, how long.",
+          "minLength": 1
+        },
+        "shapes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "horizontal",
+              "vertical",
+              "square"
+            ],
+            "description": "A frame shape."
+          },
+          "description": "One sequence is made for each. Left out, the idea decides.",
+          "minItems": 1
+        },
+        "maxSeconds": {
+          "type": "number",
+          "description": "Longest it may be, seconds.",
+          "minimum": 1
+        },
+        "subtitles": {
+          "type": "boolean",
+          "description": "Whether to add what is said as subtitles."
+        }
+      },
+      "required": [
+        "paths",
+        "idea"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
     "name": "track_add",
     "description": "Adds a track to a sequence. Subtitle tracks go to the top, video tracks above the other video tracks, audio tracks to the bottom.",
     "inputSchema": {

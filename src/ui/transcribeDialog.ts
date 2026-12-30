@@ -3,7 +3,7 @@ import { addCues } from '../core/subtitles';
 import { shortDuration } from '../core/time';
 import { sequenceDuration } from '../core/timeline';
 import { collectVoices } from '../media/audio';
-import { transcribeSequence } from '../media/speech';
+import { bestInstalled, transcribeSequence } from '../media/speech';
 import { native, type WhisperModel, type WhisperOutcome, type WhisperProgress } from '../platform/native';
 import type { AppContext } from './context';
 import { h, icon, toast } from './dom';
@@ -83,7 +83,7 @@ export function openTranscribeDialog(app: AppContext): void {
 
   async function refresh(): Promise<void> {
     models = await native.whisper.list();
-    if (!current()) chosen = (models.findLast((m) => m.installed) ?? models.find((m) => m.id === DEFAULT_MODEL) ?? models[0])?.id ?? '';
+    if (!current()) chosen = (bestInstalled(models) ?? models.find((m) => m.id === DEFAULT_MODEL) ?? models[0])?.id ?? '';
     render();
   }
 
@@ -156,12 +156,14 @@ export function openTranscribeDialog(app: AppContext): void {
     return true;
   }
 
+  const stop = (controller: AbortController) => {
+    controller.abort();
+    // Covers the download of the model; a transcription stops with its signal.
+    void native.whisper.cancel();
+  };
   const close = () => {
     // Only what this dialog started: an agent may be transcribing on its own.
-    if (running) {
-      running.abort();
-      void native.whisper.cancel();
-    }
+    if (running) stop(running);
     native.whisper.onProgress(null);
     dialog.close();
     dialog.remove();
@@ -171,8 +173,7 @@ export function openTranscribeDialog(app: AppContext): void {
       close();
       return;
     }
-    running.abort();
-    void native.whisper.cancel();
+    stop(running);
   });
   dialog.addEventListener('cancel', close);
 

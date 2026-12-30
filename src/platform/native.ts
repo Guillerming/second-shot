@@ -62,10 +62,47 @@ export interface WhisperApi {
   uninstall(id: string): Promise<WhisperOutcome<void>>;
   /** A temporary file to write the audio to: 16 kHz, one channel, 32-bit floats. Deleted after transcribing. */
   scratch(): Promise<string>;
+  /** Deletes a scratch file that will not be transcribed. */
+  discard(pcmPath: string): Promise<void>;
   /** `language` is a two-letter code, or null to detect it. The answer says which one was used (null for a model that only knows English). */
-  transcribe(request: { id: string; pcmPath: string; language: string | null }): Promise<WhisperOutcome<{ segments: SpeechSegment[]; language: string | null }>>;
-  cancel(): Promise<void>;
+  /** `answer`: it is the user talking to the app, which runs alongside whatever else is being transcribed and reports no progress. */
+  transcribe(request: { id: string; pcmPath: string; language: string | null; answer?: boolean }): Promise<WhisperOutcome<{ segments: SpeechSegment[]; language: string | null }>>;
+  /** Stops the download or the transcription under way; with `answer`, the one of what the user said. */
+  cancel(answer?: boolean): Promise<void>;
   onProgress(listener: ((progress: WhisperProgress) => void) | null): void;
+}
+
+/** The two ways to reach Claude: the Claude Code installed on this Mac, with its account, or a key of the API. */
+export type ClaudeWay = 'account' | 'key';
+
+export interface ClaudeStatus {
+  readonly account: 'ready' | 'signed-out' | 'missing';
+  readonly key: boolean;
+  /** The way that will be used. Null when neither is ready. */
+  readonly using: ClaudeWay | null;
+}
+
+export type ClaudePart = { readonly type: 'text'; readonly text: string } | { readonly type: 'image'; readonly jpeg: Uint8Array };
+
+export interface ClaudeQuestion {
+  /** `fast` to understand what the user says, `best` to decide the edit. */
+  readonly model: 'fast' | 'best';
+  readonly system: string;
+  readonly content: readonly ClaudePart[];
+  /** JSON Schema of the answer. */
+  readonly schema: object;
+}
+
+/** Claude, asked from the main process (see electron/claude). The API key goes in and never comes back. */
+export interface ClaudeApi {
+  status(): Promise<ClaudeStatus>;
+  use(way: ClaudeWay): Promise<ClaudeStatus>;
+  /** Checks a key with Anthropic and keeps it, encrypted. */
+  setKey(key: string): Promise<NativeOutcome<ClaudeStatus>>;
+  removeKey(): Promise<ClaudeStatus>;
+  /** `id` is any name for the request, to cancel it by. */
+  ask(id: string, question: ClaudeQuestion): Promise<NativeOutcome<unknown>>;
+  cancel(id: string): Promise<void>;
 }
 
 /** How agents reach the app (see electron/mcp/server.mjs). */
@@ -99,6 +136,8 @@ export interface NativeApi {
   onCommand(listener: (command: string, payload?: unknown) => void): void;
   readonly whisper: WhisperApi;
   readonly updates: UpdatesApi;
+  readonly claude: ClaudeApi;
+  allowMicrophone(): Promise<boolean>;
   readonly agents: AgentsApi;
 
   fileSize(path: string): Promise<number | null>;

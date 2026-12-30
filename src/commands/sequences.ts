@@ -1,10 +1,12 @@
+import { SHAPES, type Shape } from '../core/magic/brief';
+import { MAX_FILES } from '../core/magic/footage';
 import { addSequence, createSequence, findSequence, nestClips, removeSequence, updateSequence } from '../core/project';
 import { DEFAULT_SUBTITLE_STYLE } from '../core/props';
 import { addTrack, removeTrack, updateTrack } from '../core/timeline';
 import type { Sequence, TextStyle, Track, TrackKind } from '../core/types';
 import { describeClip, describeSequence, describeTrack, locateTrack, sequenceIn } from './describe';
 import { CommandError, define, type Command, type CommandHost } from './registry';
-import { bool, int, list, num, oneOf, str, type Schema } from './schema';
+import { bool, filePath, int, list, num, oneOf, str, type Schema } from './schema';
 import { STYLE_PATCH } from './shared';
 
 const SEQUENCE_ID = str('Id of the sequence. Leave it out for the one open on the timeline.');
@@ -122,6 +124,27 @@ export const sequenceCommands: readonly Command[] = [
       if (!nested) throw new CommandError('Those clips could not be nested.');
       host.store.commit(() => nested.project);
       return { sequence: describeSequence(host, nested.sequence), clip: describeClip(host.store.project, nested.clip) };
+    },
+  }),
+  define<{ paths: string[]; idea: string; shapes?: Shape[]; maxSeconds?: number; subtitles?: boolean }>({
+    entity: 'sequence',
+    verb: 'action',
+    name: 'sequence_magic_edit',
+    description: 'Magic Edit: looks at files, transcribes what is said in them, and has Claude edit them into a new sequence for each frame shape: which sentences or shots go in, in what order, and where a 360 file looks. Adds the files to the project and opens the result, all in one undo step. Takes from seconds to minutes. Uses the Claude account or API key set up in the app. For full control, edit with the other tools instead.',
+    input: {
+      paths: list(filePath('A video, audio or image file.'), 'The files to work with. At least one must be a video or an image; an audio file can be the music or a narration.', 1),
+      idea: str('What the video should be, in plain words: what it is about, where it is going, its tone, how long.', { minLength: 1 }),
+      shapes: list(oneOf([...SHAPES], 'A frame shape.'), 'One sequence is made for each. Left out, the idea decides.', 1),
+      maxSeconds: num('Longest it may be, seconds.', { min: 1 }),
+      subtitles: bool('Whether to add what is said as subtitles.'),
+    },
+    required: ['paths', 'idea'],
+    run: async (host, args) => {
+      if (args.paths.length > MAX_FILES) throw new CommandError(`At most ${MAX_FILES} files.`);
+      const { sequenceIds, missing } = await host.magicEdit({
+        paths: args.paths, idea: args.idea, shapes: args.shapes ? [...new Set(args.shapes)] : null, maxSeconds: args.maxSeconds ?? null, subtitles: args.subtitles ?? null,
+      });
+      return { sequences: sequenceIds.map((id) => describeSequence(host, findSequence(host.store.project, id)!)), notDone: missing || null };
     },
   }),
 ];

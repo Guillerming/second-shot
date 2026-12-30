@@ -200,6 +200,11 @@ export class MediaLibrary {
    * Empty when the file is offline or has no picture.
    */
   async sampleFrames(asset: Asset, count: number, height: number): Promise<ImageData[]> {
+    return this.framesAt(asset, Array.from({ length: count }, (_, i) => (asset.duration * (i + 0.5)) / count), height);
+  }
+
+  /** Small copies of the frames at some times, in time order. Fewer come back when some cannot be read. */
+  async framesAt(asset: Asset, times: readonly number[], height: number, signal?: AbortSignal): Promise<ImageData[]> {
     const runtime = this.runtimes.get(asset.id);
     if (!runtime) return [];
     const width = Math.max(1, Math.round((height * asset.width) / Math.max(1, asset.height)));
@@ -213,10 +218,10 @@ export class MediaLibrary {
     const track = runtime.videoTracks[0];
     if (!track) return [];
     const sink = new CanvasSink(track, { width, height, fit: 'fill', poolSize: 1 });
-    const times = Array.from({ length: count }, (_, i) => (asset.duration * (i + 0.5)) / count);
     const frames: ImageData[] = [];
     for await (const wrapped of sink.canvasesAtTimestamps(times)) {
       if (runtime.closed) return [];
+      signal?.throwIfAborted();
       if (wrapped) frames.push(grab(wrapped.canvas));
     }
     return frames;

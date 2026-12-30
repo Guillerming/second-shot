@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { createMask, ellipseShape, imageShape, pathShape, rectShape } from '../core/masks';
-import { addAsset, addLut, createCamera, createSequence } from '../core/project';
+import { addAsset, addLut, addSequence, createCamera, createSequence } from '../core/project';
 import { DEFAULT_TITLE_STYLE } from '../core/props';
 import { Store } from '../core/store';
 import { createClip, createTrack } from '../core/timeline';
@@ -47,6 +47,12 @@ function fakeHost(): FakeHost {
     saveProject: async (path) => { host.path = path ?? host.path; return true; },
     openProject: async () => true,
     exportVideo: async (request) => { files.set(request.path, 'mp4'); return { bytes: 3, seconds: 1 }; },
+    magicEdit: async ({ paths, shapes }) => {
+      await host.importMedia(paths);
+      const made = (shapes ?? ['horizontal']).map((shape) => createSequence(shape));
+      store.commit((p) => made.reduce(addSequence, p));
+      return { sequenceIds: made.map((s) => s.id), missing: '' };
+    },
     speechModels: async () => [],
     transcribe: async () => ({ cues: [], language: null }),
   };
@@ -378,6 +384,15 @@ describe('editing through commands', () => {
     await call('sequence_delete', { sequenceId: nested.sequence.id });
     expect((await call('sequence_get', { sequenceId: vertical.id })).clips).toEqual([]);
     expect((await call('sequence_get', { sequenceId: first.id })).clips).toEqual([]);
+  });
+
+  test('Magic Edit answers with the sequences it made, one per shape however many times it is named', async () => {
+    const made = await call('sequence_magic_edit', { paths: [VIDEO.path], idea: 'un resumen', shapes: ['vertical', 'vertical', 'square'] });
+
+    expect(made.sequences.map((s: { name: string }) => s.name)).toEqual(['vertical', 'square']);
+    expect(made.notDone).toBeNull();
+    expect(await refusal('sequence_magic_edit', { paths: ['toma.mp4'], idea: 'x' })).toBeTruthy();
+    expect(await refusal('sequence_magic_edit', { paths: Array.from({ length: 41 }, () => VIDEO.path), idea: 'x' })).toMatch(/40/);
   });
 
   test('cameras and colour tables: created, assigned, corrected and removed from whatever used them', async () => {
