@@ -52,16 +52,20 @@ const LEAVE_MS = 420;
  * Resolves to the edit, or to null when the user leaves before there is one. `home` is where
  * the ball comes from and goes back to.
  */
-export async function openMagicDialog(app: AppContext, home: Place): Promise<MagicResult | null> {
+export async function openMagicDialog(app: AppContext, home: Place, showSettings = false): Promise<MagicResult | null> {
   app.engine.pause();
   const leaving = new AbortController();
   const { signal } = leaving;
   const light = h('canvas', { class: 'magic-light', 'aria-hidden': 'true' });
   const stage = h('div', { class: 'magic-stage' });
-  const settings = h('button', { class: 'magic-link', type: 'button' }, 'Conexión con Claude');
+  const settings = h('button', { class: 'magic-link', type: 'button' }, 'Ajustes de Magic Edit');
+  const privacy = h('p');
+  const disclose = (who: string) => {
+    privacy.textContent = `${who} recibe tus instrucciones, nombres y datos de los archivos, transcripciones y fotogramas reducidos. El audio y los vídeos se quedan en el Mac.`;
+  };
   const dialog = h('dialog', { class: 'magic', 'aria-label': 'Magic Edit' },
     light, iconButton('close', 'Cerrar', () => leaving.abort(), 'magic-close'), stage,
-    h('footer', { class: 'magic-foot' }, h('p', null, 'Tu voz se queda en este Mac. A Claude le llegan tus palabras, la transcripción de los clips y fotogramas sueltos.'), settings));
+    h('footer', { class: 'magic-foot' }, privacy, settings));
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault();
     leaving.abort();
@@ -73,7 +77,7 @@ export async function openMagicDialog(app: AppContext, home: Place): Promise<Mag
   orb.start();
   const unfollow = follow(orb, stage);
 
-  let reconfigure = false;
+  let reconfigure = showSettings;
   native.blockSleep(true);
   try {
     for (;;) {
@@ -87,12 +91,14 @@ export async function openMagicDialog(app: AppContext, home: Place): Promise<Mag
       try {
         orb.setMood('waiting');
         settings.hidden = true;
-        const { modelId } = await orLeave(both, prepare(stage, { signal: both, always: reconfigure }));
+        disclose('El proveedor elegido');
+        const { modelId, connection } = await orLeave(both, prepare(stage, { signal: both, always: reconfigure }));
+        disclose(connection.label);
         reconfigure = false;
         settings.hidden = false;
         const talk = createConversation(orb, modelId, both);
         stage.replaceChildren(talk.element);
-        return await orLeave(both, converse(app, talk, modelId, both, () => { settings.hidden = true; }));
+        return await orLeave(both, converse(app, talk, connection.id, modelId, both, () => { settings.hidden = true; }));
       } catch (error) {
         if (signal.aborted) return null;
         if (!round.signal.aborted) throw error;
@@ -120,11 +126,11 @@ export async function openMagicDialog(app: AppContext, home: Place): Promise<Mag
 }
 
 async function converse(
-  app: AppContext, talk: Conversation, modelId: string | null, signal: AbortSignal, onWork: () => void,
+  app: AppContext, talk: Conversation, connection: string, modelId: string | null, signal: AbortSignal, onWork: () => void,
 ): Promise<MagicResult> {
   let answers: Answers = { ...NO_ANSWERS, idea: await talk.ask(LINES.idea, { patience: null }) };
-  // Claude reads the idea while the user looks for the files.
-  const reading = understand(answers, signal);
+  // The provider reads the idea while the user looks for the files.
+  const reading = understand(connection, answers, signal);
   reading.catch(() => {});
 
   const { generation } = app.media;
@@ -138,10 +144,10 @@ async function converse(
   let hearing: Promise<Heard[]> = listenAll();
 
   talk.think('Un momento…');
-  let brief: Brief = await insist(talk, signal, (again) => (again ? understand(answers, signal) : reading));
+  let brief: Brief = await insist(talk, signal, (again) => (again ? understand(connection, answers, signal) : reading));
   if (!brief.knowsPurpose) {
     answers = { ...answers, purpose: await talk.ask(LINES.purpose, { patience: null }) };
-    brief = await insist(talk, signal, () => understand(answers, signal));
+    brief = await insist(talk, signal, () => understand(connection, answers, signal));
   }
   if (brief.question) {
     const { question } = brief;
@@ -157,11 +163,11 @@ async function converse(
     if (again) hearing = hearing.catch(() => listenAll());
     if (notes || answers.extra) {
       talk.think('Un momento…');
-      brief = await understand(answers, signal);
+      brief = await understand(connection, answers, signal);
     }
     onListened = () => { if (listened < assets.length) showStage({ kind: 'listening', done: listened, total: assets.length }); };
     onListened();
-    return makeEdit(app, { assets, generation, heard: hearing, answers, brief, signal, onStage: showStage });
+    return makeEdit(app, { connection, assets, generation, heard: hearing, answers, brief, signal, onStage: showStage });
   });
 }
 

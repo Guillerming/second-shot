@@ -1,3 +1,4 @@
+import type { MagicSettings } from '../core/magic/connection';
 import type { Shape } from '../core/magic/brief';
 import type { Cue } from '../core/srt';
 import type { Store } from '../core/store';
@@ -57,6 +58,9 @@ export interface CommandHost {
   exportVideo(request: ExportRequest): Promise<{ bytes: number | null; seconds: number }>;
   /** Edits files into new sequences the way the Magic Edit button does. Resolves to their ids and to what was asked for and could not be done. */
   magicEdit(request: MagicRequest): Promise<{ sequenceIds: string[]; missing: string }>;
+  magicSettings(): Promise<MagicSettings>;
+  selectMagicConnection(id: string): Promise<MagicSettings>;
+  openMagicSettings(): void;
   speechModels(): Promise<WhisperModel[]>;
   transcribe(sequenceId: string, modelId: string, language: string | null): Promise<{ cues: Cue[]; language: string | null }>;
 }

@@ -126,7 +126,7 @@ function describeFile(footage: Footage, index: number): PromptPart[] {
   ];
 }
 
-/** What is sent to Claude to decide the edit. */
+/** What is sent to the provider to decide the edit. */
 export function planQuestion(answers: Answers, brief: Brief, footage: readonly Footage[]): PromptPart[] {
   return [
     text([
@@ -158,7 +158,7 @@ function wrongWith(piece: Record<string, unknown>, footage: readonly Footage[]):
 
 export class PlanError extends Error {}
 
-/** Checks the answer of Claude against the files. Fails, saying what is wrong, when it points at something that is not there. */
+/** Checks the answer of the provider against the files. Fails, saying what is wrong, when it points at something that is not there. */
 export function readPlan(raw: unknown, footage: readonly Footage[]): Plan {
   if (!isRecord(raw) || !Array.isArray(raw.pieces) || raw.pieces.length === 0) throw new PlanError('the edit has no pieces');
   const pieces = raw.pieces.map((piece: unknown): Piece => {

@@ -130,7 +130,7 @@ export const sequenceCommands: readonly Command[] = [
     entity: 'sequence',
     verb: 'action',
     name: 'sequence_magic_edit',
-    description: 'Magic Edit: looks at files, transcribes what is said in them, and has Claude edit them into a new sequence for each frame shape: which sentences or shots go in, in what order, and where a 360 file looks. Adds the files to the project and opens the result, all in one undo step. Takes from seconds to minutes. Uses the Claude account or API key set up in the app. For full control, edit with the other tools instead.',
+    description: 'Magic Edit: looks at files, transcribes what is said in them, and edits them into a new sequence for each frame shape: which sentences or shots go in, in what order, and where a 360 file looks. Adds the files to the project and opens the result, all in one undo step. Takes from seconds to minutes. Sends instructions, file names, metadata, transcripts and sampled frames to the selected provider (Claude or ChatGPT). Audio and video stay local. Check magic_settings_get first. For full control, edit with the other tools instead.',
     input: {
       paths: list(filePath('A video, audio or image file.'), 'The files to work with. At least one must be a video or an image; an audio file can be the music or a narration.', 1),
       idea: str('What the video should be, in plain words: what it is about, where it is going, its tone, how long.', { minLength: 1 }),

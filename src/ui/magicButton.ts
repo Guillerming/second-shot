@@ -13,7 +13,7 @@ const GEM_RADIUS = 0.29;
 
 export interface MagicButton {
   readonly element: HTMLElement;
-  open(): void;
+  open(settings?: boolean): void;
 }
 
 /** The big button in the corner, and what it says once the video is on the timeline. */
@@ -66,19 +66,19 @@ export function createMagicButton(app: AppContext): MagicButton {
     void say(OFFER, quiet.signal);
   }
 
-  async function open(): Promise<void> {
+  async function open(settings = false): Promise<void> {
     if (isOpen) return;
     isOpen = true;
     dismiss();
     orb.stop();
     button.classList.add('is-away');
     try {
-      const result = await openMagicDialog(app, home());
+      const result = await openMagicDialog(app, home(), settings);
       if (result) offer(result);
     } finally {
       button.classList.remove('is-away');
       isOpen = false;
     }
   }
-  return { element, open: () => void open() };
+  return { element, open: (settings) => void open(settings) };
 }

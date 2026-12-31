@@ -1,3 +1,4 @@
+import { magicCommands } from './magic';
 import { clipCommands } from './clips';
 import { keyframeCommands, maskCommands } from './clipParts';
 import { assetCommands, cameraCommands, lutCommands } from './library';
@@ -17,5 +18,5 @@ export const ENTITIES = ['sequence', 'track', 'clip', 'keyframe', 'mask', 'asset
 /** Everything an agent can do to the app, through the MCP server. */
 export const COMMANDS: readonly Command[] = [
   ...projectCommands, ...sequenceCommands, ...trackCommands, ...clipCommands, ...keyframeCommands, ...maskCommands,
-  ...assetCommands, ...cameraCommands, ...lutCommands, ...subtitleCommands,
+  ...assetCommands, ...cameraCommands, ...lutCommands, ...subtitleCommands, ...magicCommands,
 ];

@@ -47,6 +47,9 @@ function fakeHost(): FakeHost {
     saveProject: async (path) => { host.path = path ?? host.path; return true; },
     openProject: async () => true,
     exportVideo: async (request) => { files.set(request.path, 'mp4'); return { bytes: 3, seconds: 1 }; },
+    magicSettings: async () => ({ selected: null, connections: [] }),
+    selectMagicConnection: async (id) => ({ selected: id, connections: [] }),
+    openMagicSettings: () => {},
     magicEdit: async ({ paths, shapes }) => {
       await host.importMedia(paths);
       const made = (shapes ?? ['horizontal']).map((shape) => createSequence(shape));
@@ -384,6 +387,13 @@ describe('editing through commands', () => {
     await call('sequence_delete', { sequenceId: nested.sequence.id });
     expect((await call('sequence_get', { sequenceId: vertical.id })).clips).toEqual([]);
     expect((await call('sequence_get', { sequenceId: first.id })).clips).toEqual([]);
+  });
+
+  test('Magic Edit settings accept connection IDs and reject credentials', async () => {
+    expect(await call('magic_settings_get')).toEqual({ selected: null, connections: [] });
+    expect(await call('magic_settings_edit', { connection: 'openai' })).toMatchObject({ selected: 'openai' });
+    expect(await refusal('magic_settings_edit', { connection: 'openai', key: 'secret' })).toMatch(/unknown field/);
+    expect(await refusal('magic_settings_open', { key: 'secret' })).toMatch(/unknown field/);
   });
 
   test('Magic Edit answers with the sequences it made, one per shape however many times it is named', async () => {

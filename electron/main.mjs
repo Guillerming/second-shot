@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, safeStorag
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { registerClaude } from './claude/index.mjs';
+import { registerMagic } from './magic/index.mjs';
 import { createMcpBridge } from './mcp/server.mjs';
 import { registerUpdates } from './update/index.mjs';
 import { registerWhisper } from './whisper/index.mjs';
@@ -104,6 +104,7 @@ function buildMenu() {
         item('Importar medios…', 'import', 'CmdOrCtrl+I'),
         item('Exportar…', 'export', 'CmdOrCtrl+E'),
         item('Magic Edit…', 'magic', 'Shift+CmdOrCtrl+M'),
+        item('Ajustes de Magic Edit…', 'magicSettings'),
         { type: 'separator' },
         item('Conectar un agente (MCP)…', 'agents'),
         {
@@ -247,7 +248,7 @@ ipcMain.on('power:block', (_event, on) => {
 
 // Asked for the first time the user talks to the app, never before.
 ipcMain.handle('microphone:allow', () => systemPreferences.askForMediaAccess('microphone'));
-registerClaude({ app, ipcMain, safeStorage, debug, readState, writeState });
+registerMagic({ app, ipcMain, safeStorage, debug, readState, writeState });
 registerWhisper({ app, ipcMain, utilityProcess, debug, send: (channel, payload) => window?.webContents.send(channel, payload) });
 registerUpdates({ app, ipcMain, shell, debug, readState, writeState, send: (channel, payload) => window?.webContents.send(channel, payload) });
 

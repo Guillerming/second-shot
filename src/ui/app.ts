@@ -73,7 +73,7 @@ export async function mountApp(host: HTMLElement): Promise<AppContext> {
   bindCommands(app, magic);
   await projectFile.restore();
   // Agents are let in last, once there is a project for them to find.
-  serveAgents(app);
+  serveAgents(app, () => magic.open(true));
   sync();
   return app;
 }
@@ -91,6 +91,7 @@ function bindCommands(app: AppContext, magic: MagicButton): void {
     import: () => void actions.pickFiles(),
     export: () => openExportDialog(app),
     magic: () => magic.open(),
+    magicSettings: () => magic.open(true),
     agents: () => void openAgentDialog(),
     updates: () => void openUpdateDialog(),
     // While typing, undo belongs to the text field.

@@ -844,6 +844,7 @@ try {
     await answerOpenDialog([sphere, phone].map((file) => (existsSync(file) ? file : path.join(moved, path.basename(file)))));
     const magic = page.locator('dialog.magic');
     await page.getByRole('button', { name: 'Magic Edit', exact: true }).click();
+    await magic.getByRole('radio', { name: /Claude Code/ }).check();
     // No speech model here: it says so and goes on in writing.
     await magic.getByRole('button', { name: 'Seguir sin él, escribiendo' }).click();
     await magic.locator('.magic-type').fill('Un paseo con música para Instagram');
@@ -884,6 +885,79 @@ try {
       assert.equal(made.notDone, 'No puedo poner títulos.');
       await agent.use('project_undo');
       assert.equal((await state()).assets.length, 0);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  await step('las dos API guardan claves independientes y Magic Edit respeta la selección en la interfaz y por MCP', async () => {
+    // Real Electron, keychain, IPC and MCP. Only the two remote APIs are replaced.
+    await app.evaluate(() => {
+      const original = globalThis.fetch;
+      globalThis.providers = [];
+      globalThis.fetch = async (url, options) => {
+        if (!/^https:\/\/api\.(openai|anthropic)\.com\//.test(url)) return original(url, options);
+        const openai = url.includes('openai');
+        if (openai ? options.headers.Authorization !== 'Bearer sk-proj-e2e' : options.headers['x-api-key'] !== 'sk-ant-e2e') return Response.json({}, { status: 401 });
+        if (url.includes('/models')) return Response.json({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.2-sol' }] });
+        const body = JSON.parse(options.body);
+        const parts = openai ? body.input[0].content : body.messages[0].content;
+        const planning = parts.some((p) => p.type === (openai ? 'input_image' : 'image'));
+        globalThis.providers.push([openai ? 'openai' : 'claude', planning]);
+        const text = JSON.stringify(planning
+          ? { name: 'Desde la API', pieces: [{ clip: 0, type: 'shot', from: 0, to: 0, seconds: 1.5 }], soundtrackClip: -1, missing: '' }
+          : { kind: 'montage', shapes: ['vertical'], knowsPurpose: true, maxSeconds: 0, subtitles: false, question: '' });
+        return Response.json(openai
+          ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }
+          : { stop_reason: 'end_turn', content: [{ type: 'text', text }] });
+      };
+    });
+    const agent = startAgent();
+    try {
+      await agent.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+      await agent.use('magic_settings_open');
+      const magic = page.locator('dialog.magic');
+      for (const [provider, key, file] of [['Anthropic', 'sk-ant-e2e', 'claude'], ['OpenAI', 'sk-proj-e2e', 'openai']]) {
+        const row = magic.locator('.magic-way').filter({ hasText: provider });
+        await row.locator('input[type=password]').fill(key);
+        await row.getByText('Guardar y activar').click();
+        await row.getByText('Activa', { exact: true }).waitFor();
+        assert.equal(await magic.locator('input:checked').count(), 1);
+        assert.ok(!readFileSync(path.join(userData, file + '-api-key')).includes(key));
+        assert.ok(!readFileSync(path.join(userData, 'state.json')).includes(key));
+      }
+      const paths = [mediaPaths.find((file) => file.includes('vertical'))].map((file) => existsSync(file) ? file : path.join(moved, path.basename(file)));
+      await answerOpenDialog(paths);
+      await magic.getByRole('button', { name: 'Seguir sin él, escribiendo' }).click();
+      await magic.locator('.magic-type').fill('Un vídeo para Instagram');
+      await magic.locator('.magic-type').press('Enter');
+      await magic.getByRole('button', { name: 'Elegir archivos…' }).click();
+      await magic.locator('.magic-tile canvas').waitFor();
+      await magic.getByRole('button', { name: 'Seguir', exact: true }).click();
+      await magic.getByRole('button', { name: 'Nada más' }).click();
+      await page.locator('.magic-offer').waitFor();
+      await magic.waitFor({ state: 'detached' });
+      await agent.use('project_undo');
+      await answerQuestion('Cancelar');
+      assert.equal((await agent.tool('magic_settings_edit', { connection: 'claude' })).ok, false);
+      const settings = await agent.use('magic_settings_get');
+      assert.equal(settings.selected, 'openai');
+      assert.doesNotMatch(JSON.stringify(settings), /sk-/);
+      for (const id of ['openai', 'claude']) {
+        await answerQuestion('Cambiar conexión');
+        assert.equal((await agent.use('magic_settings_edit', { connection: id })).selected, id);
+        const made = await agent.use('sequence_magic_edit', { paths, idea: 'Un vídeo para Instagram' });
+        assert.equal(made.sequences.length, 1);
+        await agent.use('project_undo');
+      }
+      assert.deepEqual(await app.evaluate(() => globalThis.providers), ['openai', 'openai', 'claude'].flatMap((id) => [[id, false], [id, true]]));
+      await menu('magicSettings');
+      await magic.locator('.magic-way.is-chosen').getByText('Quitar la clave').click();
+      await magic.getByLabel('Clave de API de Anthropic').waitFor();
+      assert.equal((await agent.use('magic_settings_get')).selected, null);
+      assert.equal((await agent.tool('sequence_magic_edit', { paths, idea: 'Un vídeo' })).ok, false);
+      await page.keyboard.press('Escape');
+      await magic.waitFor({ state: 'detached' });
     } finally {
       await agent.close();
     }

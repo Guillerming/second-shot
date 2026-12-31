@@ -2,7 +2,8 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { apiProblem, askApi, askCli, cliStatus, readApiAnswer, readCliAnswer } from './ask.mjs';
+import { apiProblem } from '../magic/api.mjs';
+import { askApi, askCli, cliStatus, readApiAnswer, readCliAnswer } from './ask.mjs';
 import { findClaude } from './run.mjs';
 
 const QUESTION = { model: 'fast', system: 'Be brief', content: [{ type: 'text', text: 'Hi' }, { type: 'image', jpeg: new Uint8Array([1, 2, 3]) }], schema: { type: 'object' } };
@@ -61,7 +62,7 @@ describe('the Claude Code of this Mac', () => {
 
   test('its failures are told apart from its answers', () => {
     expect(() => readCliAnswer('')).toThrow(/no ha respondido/);
-    expect(() => readCliAnswer(JSON.stringify({ type: 'result', is_error: true, result: 'limit reached' }))).toThrow(/limit reached/);
+    expect(() => readCliAnswer(JSON.stringify({ type: 'result', is_error: true, result: 'limit reached' }))).toThrow(/límite de uso/);
   });
 });
 
@@ -85,8 +86,8 @@ describe('the Claude API', () => {
   });
 
   test('says what is wrong in words', () => {
-    expect(apiProblem(401, null)).toMatch(/clave/);
-    expect(apiProblem(429, null)).toMatch(/límite/);
-    expect(apiProblem(400, { error: { message: 'bad image' } })).toMatch(/bad image/);
+    expect(apiProblem(401)).toMatch(/clave/);
+    expect(apiProblem(429)).toMatch(/límite/);
+    expect(apiProblem(400)).toMatch(/400/);
   });
 });

@@ -66,13 +66,13 @@ contextBridge.exposeInMainWorld('native', {
     },
   },
 
-  claude: {
-    status: () => ipcRenderer.invoke('claude:status'),
-    use: (way) => ipcRenderer.invoke('claude:use', way),
-    setKey: (key) => ipcRenderer.invoke('claude:setKey', key),
-    removeKey: () => ipcRenderer.invoke('claude:removeKey'),
-    ask: (id, question) => ipcRenderer.invoke('claude:ask', id, question),
-    cancel: (id) => ipcRenderer.invoke('claude:cancel', id),
+  magic: {
+    status: () => ipcRenderer.invoke('magic:status'),
+    use: (way) => ipcRenderer.invoke('magic:use', way),
+    setKey: (id, key) => ipcRenderer.invoke('magic:setKey', id, key),
+    removeKey: (id) => ipcRenderer.invoke('magic:removeKey', id),
+    ask: (request, id, question) => ipcRenderer.invoke('magic:ask', request, id, question),
+    cancel: (id) => ipcRenderer.invoke('magic:cancel', id),
   },
 
   /** Asks the system for the microphone. Resolves to whether the app may listen. */

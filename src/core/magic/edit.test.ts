@@ -29,7 +29,7 @@ const plan = (pieces: unknown[], patch = {}): Plan => readPlan(answer(pieces, pa
 const project = FILES.reduce((p, f) => addAsset(p, f.asset), createProject());
 const build = (value: Plan, subtitles = false) => assemble(project, FILES, value, ['horizontal'], { subtitles }).sequences[0];
 
-describe('the answer of Claude', () => {
+describe('the answer of the provider', () => {
   test.each([
     ['a file that is not there', [shot(9, 0)]],
     ['a sentence that is not there', [speech(1, 7)]],
@@ -146,7 +146,7 @@ describe('the brief', () => {
   });
 });
 
-test('Claude gets the words, the sentences and one picture per moment', () => {
+test('the provider gets the words, the sentences and one picture per moment', () => {
   const parts = planQuestion({ ...NO_ANSWERS, idea: 'un resumen' }, { ...EMPTY_BRIEF, maxSeconds: 30 }, FILES);
   const words = parts.map((p) => (p.type === 'text' ? p.text : '')).join('\n');
 

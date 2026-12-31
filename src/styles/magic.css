@@ -104,8 +104,8 @@
 .magic-problem { color: var(--accent-strong); }
 .magic-problem:empty { display: none; }
 
-.magic-setup { align-self: center; justify-self: center; width: min(560px, 100%); display: flex; flex-direction: column; align-items: center; gap: 20px; }
-.magic-setup .magic-ball { width: min(120px, 15vh); margin: 0 0 12px; cursor: default; }
+.magic-setup { align-self: safe center; justify-self: center; width: min(600px, 100%); display: flex; flex-direction: column; align-items: center; gap: 20px; }
+.magic-setup .magic-ball { width: min(72px, 8vh); margin: 0; cursor: default; }
 .magic-setup .magic-line { min-height: 0; }
 .magic-need { width: 100%; display: flex; flex-direction: column; gap: 10px; }
 .magic-need h3 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
@@ -116,6 +116,7 @@
 .magic-way-head input { margin: 0; accent-color: var(--accent); }
 .magic-way-head .chip { margin-left: auto; }
 .magic-key { width: 100%; display: flex; gap: var(--space-2); }
+.magic-key .text { min-width: 0; flex: 1; }
 .magic-key .text, .magic-key .btn { height: 34px; }
 .magic-start { min-width: 160px; }
 

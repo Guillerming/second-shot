@@ -1,3 +1,6 @@
+import type { ApiId, MagicSettings } from '../core/magic/connection';
+import type { PromptPart } from '../core/magic/plan';
+
 /** A file type filter for the system's open and save dialogs. */
 export interface FileFilter {
   readonly name: string;
@@ -72,37 +75,22 @@ export interface WhisperApi {
   onProgress(listener: ((progress: WhisperProgress) => void) | null): void;
 }
 
-/** The two ways to reach Claude: the Claude Code installed on this Mac, with its account, or a key of the API. */
-export type ClaudeWay = 'account' | 'key';
-
-export interface ClaudeStatus {
-  readonly account: 'ready' | 'signed-out' | 'missing';
-  readonly key: boolean;
-  /** The way that will be used. Null when neither is ready. */
-  readonly using: ClaudeWay | null;
-}
-
-export type ClaudePart = { readonly type: 'text'; readonly text: string } | { readonly type: 'image'; readonly jpeg: Uint8Array };
-
-export interface ClaudeQuestion {
+export interface MagicQuestion {
   /** `fast` to understand what the user says, `best` to decide the edit. */
   readonly model: 'fast' | 'best';
   readonly system: string;
-  readonly content: readonly ClaudePart[];
+  readonly content: readonly PromptPart[];
   /** JSON Schema of the answer. */
   readonly schema: object;
 }
 
-/** Claude, asked from the main process (see electron/claude). The API key goes in and never comes back. */
-export interface ClaudeApi {
-  status(): Promise<ClaudeStatus>;
-  use(way: ClaudeWay): Promise<ClaudeStatus>;
-  /** Checks a key with Anthropic and keeps it, encrypted. */
-  setKey(key: string): Promise<NativeOutcome<ClaudeStatus>>;
-  removeKey(): Promise<ClaudeStatus>;
-  /** `id` is any name for the request, to cancel it by. */
-  ask(id: string, question: ClaudeQuestion): Promise<NativeOutcome<unknown>>;
-  cancel(id: string): Promise<void>;
+export interface MagicApi {
+  status(): Promise<MagicSettings>;
+  use(id: string): Promise<NativeOutcome<MagicSettings>>;
+  setKey(id: ApiId, key: string): Promise<NativeOutcome<MagicSettings>>;
+  removeKey(id: ApiId): Promise<NativeOutcome<MagicSettings>>;
+  ask(request: string, connection: string, question: MagicQuestion): Promise<NativeOutcome<unknown>>;
+  cancel(request: string): Promise<void>;
 }
 
 /** How agents reach the app (see electron/mcp/server.mjs). */
@@ -136,7 +124,7 @@ export interface NativeApi {
   onCommand(listener: (command: string, payload?: unknown) => void): void;
   readonly whisper: WhisperApi;
   readonly updates: UpdatesApi;
-  readonly claude: ClaudeApi;
+  readonly magic: MagicApi;
   allowMicrophone(): Promise<boolean>;
   readonly agents: AgentsApi;
 

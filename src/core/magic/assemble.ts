@@ -50,7 +50,7 @@ function spanFor(footage: Footage, piece: Piece): Span {
   if (asset.duration === 0) return { footage, piece, start: 0, end: seconds, room: Infinity };
   const moment = footage.moments[piece.from];
   const length = Math.min(seconds, moment.end - moment.start);
-  // Around the middle, which is what Claude saw.
+  // Around the middle, which is what the provider saw.
   const start = (moment.start + moment.end - length) / 2;
   return { footage, piece, start, end: start + length, room: cuts.find((cut) => cut >= moment.end - 1e-6) ?? asset.duration };
 }

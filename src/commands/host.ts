@@ -1,3 +1,4 @@
+import { activeConnection } from '../core/magic/connection';
 import { findSequence } from '../core/project';
 import { exportSequence, suggestedBitrate } from '../export/exporter';
 import { transcribeSequence } from '../media/speech';
@@ -14,7 +15,7 @@ import { CommandError, describeCommands, runCommand, type CommandHost, type Comm
 const MAGIC_LIMIT_MS = 15 * 60 * 1000;
 
 /** What the commands need from the running app. */
-export function createHost(app: AppContext): CommandHost {
+export function createHost(app: AppContext, openMagicSettings: () => void): CommandHost {
   const { store, media, luts, engine, actions, projectFile } = app;
   return {
     store,
@@ -65,8 +66,27 @@ export function createHost(app: AppContext): CommandHost {
       toast('Exportación del agente terminada.');
       return { bytes: await native.fileSize(path), seconds: (performance.now() - startedAt) / 1000 };
     },
+    openMagicSettings,
+    magicSettings: () => native.magic.status(),
+    selectMagicConnection: async (id) => {
+      const current = await native.magic.status();
+      const next = current.connections.find((c) => c.id === id && c.ready);
+      if (!next) throw new CommandError('Choose a ready connection from magic_settings_get.');
+      if (current.selected === id) return current;
+      if (document.querySelector('dialog.magic')) throw new CommandError('Close Magic Edit before switching connections.');
+      const answer = await native.ask({
+        message: `¿Usar ${next.label} para Magic Edit?`,
+        detail: 'Un agente pide cambiar la conexión. El proveedor recibirá instrucciones, nombres y datos de archivos, transcripciones y fotogramas. Puede cobrar por su uso.',
+        buttons: ['Cancelar', 'Cambiar conexión'], cancelIndex: 0,
+      });
+      if (answer !== 1) throw new CommandError('Connection change cancelled.');
+      const result = await native.magic.use(id);
+      if (!result.ok) throw new CommandError('That connection is no longer available.');
+      return result.value;
+    },
     magicEdit: async ({ paths, idea, shapes, maxSeconds, subtitles }) => {
-      if (!(await native.claude.status()).using) throw new CommandError('Claude is not connected in Second Shot: the user has to do it once, from the Magic Edit button.');
+      const connection = activeConnection(await native.magic.status());
+      if (!connection) throw new CommandError('No active connection. Open magic_settings_open so the user can connect a provider.');
       const model = bestInstalled(await native.whisper.list());
       // Whatever is still under way stops when this ends, well or badly.
       const work = new AbortController();
@@ -78,12 +98,12 @@ export function createHost(app: AppContext): CommandHost {
         letGo(app, assets);
         throw new CommandError(problems.join(' '));
       }
-      toast('Un agente está montando un vídeo con Magic Edit…');
+      toast(`Un agente está montando un vídeo con Magic Edit (${connection.label})…`);
       native.blockSleep(true);
       try {
-        const understood = await understand(answers, signal);
+        const understood = await understand(connection.id, answers, signal);
         const brief = { ...understood, shapes: shapes ?? understood.shapes, maxSeconds: maxSeconds ?? understood.maxSeconds, subtitles: subtitles ?? understood.subtitles };
-        const { sequences, missing } = await makeEdit(app, { assets, generation, heard: startListening(app, assets, model?.id ?? null, signal), answers, brief, signal });
+        const { sequences, missing } = await makeEdit(app, { connection: connection.id, assets, generation, heard: startListening(app, assets, model?.id ?? null, signal), answers, brief, signal });
         return { sequenceIds: sequences.map((s) => s.id), missing };
       } catch (error) {
         if (signal.aborted) throw new CommandError('Magic Edit took too long and was abandoned. Try with fewer or shorter files.');
@@ -118,8 +138,8 @@ type AgentRequest = { readonly method: 'list' } | { readonly method: 'call'; rea
  * the main process. One at a time, in the order they arrive, so two agents never edit
  * over each other half way.
  */
-export function serveAgents(app: AppContext): CommandHost {
-  const host = createHost(app);
+export function serveAgents(app: AppContext, openMagicSettings: () => void): CommandHost {
+  const host = createHost(app, openMagicSettings);
   let queue: Promise<unknown> = Promise.resolve();
   const handle = (request: AgentRequest): Promise<CommandOutcome> => {
     if (request?.method === 'list') return Promise.resolve({ ok: true, result: describeCommands(COMMANDS) });
